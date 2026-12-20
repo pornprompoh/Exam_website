@@ -1,5 +1,6 @@
 import { supabase } from '../../../shared/lib/supabase'
 import { fetchAllPaginated, runInBatches } from '../../../shared/lib/supabasePagination'
+import { isMissingSourceUrlColumnError } from '../../../shared/lib/sourceLinkHelper'
 
 export async function getAdminUserSession() {
   const { data: { session } } = await supabase.auth.getSession()
@@ -21,20 +22,50 @@ export async function fetchManagedCategories(role, userId) {
   )
 }
 
-export async function saveCategory({ editingCat, name, description, currentUserId }) {
-  const payload = {
+export async function saveCategory({
+  editingCat,
+  name,
+  description,
+  currentUserId,
+  groupId = undefined,
+  includeGroupId = false,
+  sourceUrl = null,
+  includeSourceUrl = true
+}) {
+  const basePayload = {
     name: name.trim(),
     description: description.trim(),
-    is_active: true,
+    is_active: editingCat ? editingCat.is_active : true,
     created_by: editingCat ? editingCat.created_by : currentUserId || null
   }
-  if (editingCat) {
-    const { error } = await supabase.from('categories').update(payload).eq('id', editingCat.id)
-    if (error) throw error
-  } else {
-    const { error } = await supabase.from('categories').insert([payload])
-    if (error) throw error
+  if (includeGroupId) {
+    basePayload.group_id = groupId || null
   }
+
+  const fullPayload = includeSourceUrl ? { ...basePayload, source_url: sourceUrl || null } : basePayload
+
+  const runMutation = async (payload) => {
+    if (editingCat) {
+      const { error } = await supabase.from('categories').update(payload).eq('id', editingCat.id)
+      return error
+    }
+    const { error } = await supabase.from('categories').insert([payload])
+    return error
+  }
+
+  const error = await runMutation(fullPayload)
+  if (!error) {
+    return { sourceUrlColumnMissing: false }
+  }
+
+  // Graceful fallback if SQL migration for `source_url` has not been run yet
+  if (includeSourceUrl && isMissingSourceUrlColumnError(error)) {
+    const fallbackError = await runMutation(basePayload)
+    if (fallbackError) throw fallbackError
+    return { sourceUrlColumnMissing: true }
+  }
+
+  throw error
 }
 
 export async function updateCategoryActiveStatus(id, isActive) {

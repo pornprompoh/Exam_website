@@ -1,5 +1,6 @@
 import { getGeminiModelLabel } from '../../../../shared/lib/geminiModels'
 import { EditIcon, FlagIcon } from '../../../../shared/components/AdminIcons'
+import { getExamTextWhitespaceClass } from '../../../../shared/lib/questionFormatHelper'
 
 function getChoiceLetter(idx) {
   return String.fromCharCode(65 + idx)
@@ -65,8 +66,8 @@ export default function AuditorFlaggedCard({
         <span className="text-xs font-mono text-zinc-400 dark:text-zinc-500">ID: {item.id.slice(0, 8)}</span>
       </div>
 
-      <div className="space-y-2">
-        <p className="whitespace-pre-wrap text-sm font-semibold leading-relaxed text-zinc-900 dark:text-zinc-100 break-words">
+      <div className="space-y-2 min-w-0">
+        <p className={`${getExamTextWhitespaceClass(item.question_text)} text-sm font-semibold leading-relaxed text-zinc-900 dark:text-zinc-100 break-words [overflow-wrap:anywhere] min-w-0`}>
           {item.question_text}
         </p>
         {item.image_url && (
@@ -82,14 +83,14 @@ export default function AuditorFlaggedCard({
       </div>
 
       {!isEditingManual ? (
-        <ul className="grid gap-2 sm:grid-cols-2">
+        <ul className="grid gap-2 sm:grid-cols-2 min-w-0">
           {options.map((opt, optIdx) => {
             const isCurrent = optIdx === currentIdx
             const isSuggested = optIdx === suggestedIdx
             return (
               <li
                 key={optIdx}
-                className={`flex items-start gap-2 rounded-xl border p-2.5 text-xs sm:text-sm leading-relaxed ${
+                className={`flex items-start gap-2 rounded-xl border p-2.5 text-xs sm:text-sm leading-relaxed min-w-0 ${
                   isSuggested
                     ? 'border-emerald-300 dark:border-emerald-500/50 bg-emerald-50/80 dark:bg-emerald-500/15 text-emerald-950 dark:text-emerald-100 font-medium'
                     : isCurrent
@@ -108,7 +109,7 @@ export default function AuditorFlaggedCard({
                 >
                   {getChoiceLetter(optIdx)}
                 </span>
-                <span className="whitespace-pre-wrap break-words flex-1">{opt}</span>
+                <span className={`${getExamTextWhitespaceClass(opt)} break-words [overflow-wrap:anywhere] flex-1 min-w-0`}>{opt}</span>
                 {isCurrent && (
                   <span className="ml-auto shrink-0 rounded-md bg-rose-100 dark:bg-rose-500/25 px-1.5 py-0.5 text-xs font-semibold text-rose-800 dark:text-rose-200">
                     เฉลยปัจจุบัน
@@ -143,7 +144,7 @@ export default function AuditorFlaggedCard({
                   onChange={() => onManualDraftChange((d) => ({ ...d, correctOption: optIdx }))}
                   className="mt-0.5 accent-emerald-600 cursor-pointer"
                 />
-                <span className="break-words">
+                <span className={`${getExamTextWhitespaceClass(opt)} break-words [overflow-wrap:anywhere] min-w-0 flex-1`}>
                   <strong>{getChoiceLetter(optIdx)}.</strong> {opt}
                 </span>
               </label>

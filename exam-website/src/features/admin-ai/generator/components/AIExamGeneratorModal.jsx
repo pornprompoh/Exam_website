@@ -1,10 +1,12 @@
 import { useState } from 'react'
 import { getGeminiApiKey } from '../../../../shared/lib/geminiApiKey'
+import useAsyncActionLock from '../../../../shared/hooks/useAsyncActionLock'
 import AdminModalShell from '../../../../shared/components/AdminModalShell'
 import { AlertTriangleIcon, SparklesIcon } from '../../../../shared/components/AdminIcons'
 import FileUploadDropzone from '../../shared/components/FileUploadDropzone'
 import ExamPreviewTable from '../../shared/components/ExamPreviewTable'
 import AIKeyRequiredModal from '../../shared/components/AIKeyRequiredModal'
+import IncomingFormatAssistBanner from '../../formatter/components/IncomingFormatAssistBanner'
 import { GENERATOR_PROMPT_PRESETS } from '../prompts/examGeneratorPrompt'
 import { generateExamQuestions, saveGeneratedQuestions } from '../services/examGeneratorService'
 import GeneratorSettings from './GeneratorSettings'
@@ -37,6 +39,7 @@ export default function AIExamGeneratorModal({
   const [saving, setSaving] = useState(false)
   const [fileError, setFileError] = useState('')
   const [showKeyRequired, setShowKeyRequired] = useState(false)
+  const actionLock = useAsyncActionLock()
 
   if (!isOpen) return null
 
@@ -53,44 +56,46 @@ export default function AIExamGeneratorModal({
     setShowKeyRequired(true)
   }
 
-  const handleGenerate = async (event) => {
+  const handleGenerate = (event) => {
     event.preventDefault()
-    try {
-      if (!getGeminiApiKey()) {
+    return actionLock.runLocked('ai-generate', async () => {
+      try {
+        if (!getGeminiApiKey()) {
+          requireApiKey()
+          return
+        }
+      } catch (error) {
+        setFileError(error.message)
         requireApiKey()
         return
       }
-    } catch (error) {
-      setFileError(error.message)
-      requireApiKey()
-      return
-    }
-    if (fileError) return notify('warning', 'ไฟล์ไม่ถูกต้อง', fileError)
-    setGenerationError('')
-    setGenerationProgress({ step: 1, message: 'กำลังอ่านและสกัดข้อความจากเอกสาร (PDF/TXT)...' })
-    setIsGenerating(true)
-    try {
-      const generated = await generateExamQuestions({
-        files,
-        questionCount,
-        categoryName: selectedCategoryName,
-        categoryId: selectedCategory,
-        promptHint,
-        difficulty,
-        language,
-        distributionMode,
-        onProgress: (progressStep, message) => setGenerationProgress({ step: progressStep, message })
-      })
-      if (generated.length === 0) {
-        throw new Error('ข้อสอบที่สร้างซ้ำกับคลังเดิมหรือซ้ำกันเอง จึงถูกตัดออกทั้งหมด กรุณาปรับคำแนะนำหรือใช้เอกสารอื่นแล้วลองใหม่')
+      if (fileError) return notify('warning', 'ไฟล์ไม่ถูกต้อง', fileError)
+      setGenerationError('')
+      setGenerationProgress({ step: 1, message: 'กำลังอ่านและสกัดข้อความจากเอกสาร (PDF/TXT)...' })
+      setIsGenerating(true)
+      try {
+        const generated = await generateExamQuestions({
+          files,
+          questionCount,
+          categoryName: selectedCategoryName,
+          categoryId: selectedCategory,
+          promptHint,
+          difficulty,
+          language,
+          distributionMode,
+          onProgress: (progressStep, message) => setGenerationProgress({ step: progressStep, message })
+        })
+        if (generated.length === 0) {
+          throw new Error('ข้อสอบที่สร้างซ้ำกับคลังเดิมหรือซ้ำกันเอง จึงถูกตัดออกทั้งหมด กรุณาปรับคำแนะนำหรือใช้เอกสารอื่นแล้วลองใหม่')
+        }
+        setQuestions(generated)
+        setStep('review')
+      } catch (error) {
+        setGenerationError(error.message)
+      } finally {
+        setIsGenerating(false)
       }
-      setQuestions(generated)
-      setStep('review')
-    } catch (error) {
-      setGenerationError(error.message)
-    } finally {
-      setIsGenerating(false)
-    }
+    })
   }
 
   const saveQuestion = (index, updatedQuestion) => {
@@ -101,29 +106,44 @@ export default function AIExamGeneratorModal({
     setQuestions((current) => current.filter((_, itemIndex) => itemIndex !== index))
   }
 
-  const handleSave = async () => {
-    if (!selectedCategory || questions.length === 0) {
-      return notify('warning', 'ข้อมูลไม่ครบ', 'กรุณาเลือกวิชาและต้องมีข้อสอบอย่างน้อย 1 ข้อ')
-    }
-    if (questions.some((item) => !item.question_text.trim() || item.options.some((option) => !option.trim()))) {
-      return notify('warning', 'ข้อมูลไม่ครบ', 'กรุณาตรวจสอบโจทย์และตัวเลือกให้ครบทุกข้อ')
-    }
-    setSaving(true)
-    try {
-      const insertedCount = await saveGeneratedQuestions({
-        categoryId: selectedCategory,
-        questions,
-        currentUserId
+  const handleApplyFormatChanges = (patchByIndex) => {
+    setQuestions((current) =>
+      current.map((item, idx) => {
+        const patch = patchByIndex.get(idx)
+        return patch ? { ...item, ...patch } : item
       })
-      notify('success', 'นำเข้าสำเร็จ', `บันทึกข้อสอบ ${insertedCount} ข้อเรียบร้อยแล้ว`)
-      onSuccess?.()
-      handleClose()
-    } catch (error) {
-      notify('danger', 'บันทึกไม่สำเร็จ', error.message)
-    } finally {
-      setSaving(false)
-    }
+    )
+    notify(
+      'success',
+      'นำการจัดบรรทัดไปใช้แล้ว',
+      `อัปเดตรูปแบบการขึ้นบรรทัดใหม่จำนวน ${patchByIndex.size} ข้อในรายการพรีวิวเรียบร้อย`
+    )
   }
+
+  const handleSave = () =>
+    actionLock.runLocked('ai-save', async () => {
+      if (!selectedCategory || questions.length === 0) {
+        return notify('warning', 'ข้อมูลไม่ครบ', 'กรุณาเลือกวิชาและต้องมีข้อสอบอย่างน้อย 1 ข้อ')
+      }
+      if (questions.some((item) => !item.question_text.trim() || item.options.some((option) => !option.trim()))) {
+        return notify('warning', 'ข้อมูลไม่ครบ', 'กรุณาตรวจสอบโจทย์และตัวเลือกให้ครบทุกข้อ')
+      }
+      setSaving(true)
+      try {
+        const insertedCount = await saveGeneratedQuestions({
+          categoryId: selectedCategory,
+          questions,
+          currentUserId
+        })
+        notify('success', 'นำเข้าสำเร็จ', `บันทึกข้อสอบ ${insertedCount} ข้อเรียบร้อยแล้ว`)
+        onSuccess?.()
+        handleClose()
+      } catch (error) {
+        notify('danger', 'บันทึกไม่สำเร็จ', error.message)
+      } finally {
+        setSaving(false)
+      }
+    })
 
   const handleClose = () => {
     setShowKeyRequired(false)
@@ -157,8 +177,9 @@ export default function AIExamGeneratorModal({
         <button
           type="submit"
           form="ai-generator-form"
-          disabled={isGenerating}
-          className="h-10 px-5 rounded-xl bg-indigo-600 hover:bg-indigo-700 disabled:opacity-50 text-sm font-semibold text-white transition-all duration-300 ease-premium active:scale-[0.98] cursor-pointer inline-flex items-center gap-2"
+          disabled={isGenerating || actionLock.isPending('ai-generate')}
+          aria-busy={isGenerating || actionLock.isPending('ai-generate')}
+          className="h-10 px-5 rounded-xl bg-indigo-600 hover:bg-indigo-700 disabled:opacity-50 text-sm font-semibold text-white transition-colors duration-150 cursor-pointer inline-flex items-center gap-2"
         >
           <SparklesIcon className="w-4 h-4" />
           <span>{isGenerating ? 'กำลังสร้างข้อสอบ...' : 'สร้างข้อสอบด้วย AI'}</span>
@@ -184,8 +205,9 @@ export default function AIExamGeneratorModal({
           <button
             type="button"
             onClick={handleSave}
-            disabled={saving || questions.length === 0}
-            className="h-10 rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 px-5 text-sm font-semibold text-white transition-all duration-300 ease-premium active:scale-[0.98] cursor-pointer"
+            disabled={saving || actionLock.isPending('ai-save') || questions.length === 0}
+            aria-busy={saving || actionLock.isPending('ai-save')}
+            className="h-10 rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 px-5 text-sm font-semibold text-white transition-colors duration-150 cursor-pointer"
           >
             {saving ? 'กำลังบันทึก...' : `ยืนยันนำเข้า ${questions.length} ข้อ`}
           </button>
@@ -241,6 +263,11 @@ export default function AIExamGeneratorModal({
                 </span>
               </div>
             </div>
+            <IncomingFormatAssistBanner
+              questions={questions}
+              onApplyChanges={handleApplyFormatChanges}
+              onRequireApiKey={requireApiKey}
+            />
             <ExamPreviewTable
               questions={questions}
               onSaveQuestion={saveQuestion}

@@ -1,8 +1,15 @@
 /* eslint-disable react-hooks/exhaustive-deps */
-import { useState, useEffect, useRef } from 'react'
+import { useState, useEffect, useMemo, useRef } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { getGeminiApiKey } from '../../../shared/lib/geminiApiKey'
 import useCategories from '../../../shared/hooks/useCategories'
+import useAsyncActionLock from '../../../shared/hooks/useAsyncActionLock'
+import {
+  ALL_GROUPS_FILTER_KEY,
+  computeGroupCounts,
+  fetchCategoryGroups,
+  matchesGroupFilter
+} from '../../admin-categories/services/categoryGroupService'
 import { clearCategoryStagingItems, fetchCategoryStagingCount } from '../../admin-ai/extractor/services/stagingQuestionService'
 import { fetchFlaggedBadgeCounts } from '../../admin-ai/auditor/services/auditorDbService'
 import {
@@ -25,6 +32,9 @@ export function useQuestionManager() {
   })
 
   const [questions, setQuestions] = useState([])
+  const [categoryGroups, setCategoryGroups] = useState([])
+  const [groupSchemaMissing, setGroupSchemaMissing] = useState(false)
+  const [selectedGroupFilter, setSelectedGroupFilter] = useState(ALL_GROUPS_FILTER_KEY)
   const [selectedCat, setSelectedCat] = useState('')
   const [loading, setLoading] = useState(true)
 
@@ -48,11 +58,14 @@ export function useQuestionManager() {
   const [showClearStagingConfirm, setShowClearStagingConfirm] = useState(false)
   const [showAIAuditorModal, setShowAIAuditorModal] = useState(false)
   const [auditorInitialTab, setAuditorInitialTab] = useState('scan')
+  const [showAIFormatterModal, setShowAIFormatterModal] = useState(false)
   const [flaggedCounts, setFlaggedCounts] = useState({ categoryFlagged: 0, totalFlagged: 0 })
   const [showAIKeyRequired, setShowAIKeyRequired] = useState(false)
   const [isFormOpen, setIsFormOpen] = useState(false)
   const [showToolsMenu, setShowToolsMenu] = useState(false)
   const toolsMenuRef = useRef(null)
+  const questionsFetchSeqRef = useRef(0)
+  const actionLock = useAsyncActionLock()
 
   const [selectedIds, setSelectedIds] = useState([])
   const [questionSearch, setQuestionSearch] = useState('')
@@ -96,6 +109,7 @@ export function useQuestionManager() {
     setShowAIGeneratorModal(false)
     setShowAIExtractorModal(false)
     setShowAIAuditorModal(false)
+    setShowAIFormatterModal(false)
     navigate('/admin/ai-settings')
   }
 
@@ -147,6 +161,11 @@ export function useQuestionManager() {
     setShowAIAuditorModal(true)
   }
 
+  const handleOpenAIFormatter = () => {
+    setShowToolsMenu(false)
+    setShowAIFormatterModal(true)
+  }
+
   const handleOpenAIExtractor = (initialTab = 'extract') => {
     setShowToolsMenu(false)
     if (userRole !== 'admin') {
@@ -171,25 +190,27 @@ export function useQuestionManager() {
     setShowAIExtractorModal(true)
   }
 
-  const handleConfirmClearCategoryDrafts = async () => {
-    if (!selectedCat) return
-    try {
-      await clearCategoryStagingItems(selectedCat, { clearCheckpoints: true })
-      setShowClearStagingConfirm(false)
-      setStagingCount(0)
-      showModal(
-        'success',
-        'ล้าง Draft ทั้งหมดสำเร็จ',
-        'ลบข้อสอบ Draft ที่ค้างอยู่ในตาราง Staging และ Checkpoint ของหมวดหมู่นี้เรียบร้อยแล้ว'
-      )
-    } catch (error) {
-      setShowClearStagingConfirm(false)
-      showModal('danger', 'ล้าง Draft ไม่สำเร็จ', error.message)
-    }
-  }
+  const handleConfirmClearCategoryDrafts = () =>
+    actionLock.runLocked('clear-drafts', async () => {
+      if (!selectedCat) return
+      try {
+        await clearCategoryStagingItems(selectedCat, { clearCheckpoints: true })
+        setShowClearStagingConfirm(false)
+        setStagingCount(0)
+        showModal(
+          'success',
+          'ล้าง Draft ทั้งหมดสำเร็จ',
+          'ลบข้อสอบ Draft ที่ค้างอยู่ในตาราง Staging และ Checkpoint ของหมวดหมู่นี้เรียบร้อยแล้ว'
+        )
+      } catch (error) {
+        setShowClearStagingConfirm(false)
+        showModal('danger', 'ล้าง Draft ไม่สำเร็จ', error.message)
+      }
+    })
 
   async function fetchQuestions(catId, page = currentPage, order = sortOrder, role = userRole, userId = currentUserId) {
     if (!catId) return
+    const requestSeq = ++questionsFetchSeqRef.current
     setLoading(true)
     try {
       const { questions: data, totalCount: count } = await fetchCategoryQuestionsPage({
@@ -199,6 +220,7 @@ export function useQuestionManager() {
         role,
         userId
       })
+      if (questionsFetchSeqRef.current !== requestSeq) return
 
       if (data.length === 0 && page > 1) {
         const prevPage = page - 1
@@ -209,9 +231,13 @@ export function useQuestionManager() {
       setQuestions(data)
       setTotalCount(count)
     } catch (err) {
-      console.error(err)
+      if (questionsFetchSeqRef.current === requestSeq) {
+        console.error(err)
+      }
     } finally {
-      setLoading(false)
+      if (questionsFetchSeqRef.current === requestSeq) {
+        setLoading(false)
+      }
     }
   }
 
@@ -222,9 +248,14 @@ export function useQuestionManager() {
         setCurrentUserId(sessionInfo.userId)
         setUserRole(sessionInfo.role)
         try {
-          const validCats = await refetchCategories({
-            createdBy: sessionInfo.role === 'admin' ? null : sessionInfo.userId
-          })
+          const [validCats, groupOutcome] = await Promise.all([
+            refetchCategories({
+              createdBy: sessionInfo.role === 'admin' ? null : sessionInfo.userId
+            }),
+            fetchCategoryGroups().catch(() => ({ groups: [], schemaMissing: true }))
+          ])
+          setCategoryGroups(groupOutcome.groups || [])
+          setGroupSchemaMissing(Boolean(groupOutcome.schemaMissing))
           if (validCats.length > 0) {
             setSelectedCat(validCats[0].id)
             setCurrentPage(1)
@@ -255,6 +286,32 @@ export function useQuestionManager() {
     }
   }, [questions, highlightedNum])
 
+  const visibleGroups = useMemo(() => {
+    const referencedGroupIds = new Set(categories.map((c) => c.group_id).filter(Boolean))
+    const owned = categoryGroups
+      .filter((g) => g.owner_id === currentUserId)
+      .sort((a, b) => (a.sort_order - b.sort_order) || String(a.created_at || '').localeCompare(String(b.created_at || '')))
+    const shared = categoryGroups
+      .filter((g) => g.owner_id !== currentUserId && referencedGroupIds.has(g.id))
+      .sort((a, b) => (a.sort_order - b.sort_order) || a.name.localeCompare(b.name, 'th'))
+    return [...owned, ...shared]
+  }, [categoryGroups, categories, currentUserId])
+
+  const knownVisibleGroupIds = useMemo(
+    () => new Set(visibleGroups.map((g) => g.id)),
+    [visibleGroups]
+  )
+
+  const groupCounts = useMemo(
+    () => computeGroupCounts(categories, visibleGroups),
+    [categories, visibleGroups]
+  )
+
+  const filteredCategories = useMemo(
+    () => categories.filter((c) => matchesGroupFilter(c, selectedGroupFilter, knownVisibleGroupIds)),
+    [categories, selectedGroupFilter, knownVisibleGroupIds]
+  )
+
   const handleCategoryChange = (newCatId) => {
     setSelectedCat(newCatId)
     setCurrentPage(1)
@@ -267,6 +324,32 @@ export function useQuestionManager() {
     fetchQuestions(newCatId, 1, sortOrder)
     refreshStagingCount(newCatId, userRole)
     refreshFlaggedCounts(newCatId)
+  }
+
+  const handleGroupFilterChange = (nextGroup) => {
+    if (nextGroup === selectedGroupFilter) return
+    setSelectedGroupFilter(nextGroup)
+    const nextVisibleCats = categories.filter((c) =>
+      matchesGroupFilter(c, nextGroup, knownVisibleGroupIds)
+    )
+
+    if (selectedCat && nextVisibleCats.some((c) => c.id === selectedCat)) {
+      return
+    }
+
+    if (nextVisibleCats.length > 0) {
+      handleCategoryChange(nextVisibleCats[0].id)
+    } else {
+      setSelectedCat('')
+      setQuestions([])
+      setTotalCount(0)
+      setCurrentPage(1)
+      setSelectedIds([])
+      setEditingQuestion(null)
+      setIsFormOpen(false)
+      setStagingCount(0)
+      setLoading(false)
+    }
   }
 
   const handleToggleSortOrder = () => {
@@ -320,31 +403,33 @@ export function useQuestionManager() {
     }
   }
 
-  const handleToggleQuestionStatus = async (q) => {
-    try {
-      await toggleQuestionActiveStatus(q.id, !q.is_active)
-      setQuestions((prev) => prev.map((item) => (item.id === q.id ? { ...item, is_active: !item.is_active } : item)))
-    } catch (err) {
-      showModal('danger', 'เกิดข้อผิดพลาด', 'เปลี่ยนสถานะไม่สำเร็จ: ' + err.message)
-    }
-  }
-
-  const handleConfirmDelete = async () => {
-    if (!deleteTarget) return
-    try {
-      await deleteQuestionWithImages(deleteTarget)
-      if (editingQuestion?.id === deleteTarget.id) {
-        setEditingQuestion(null)
-        setIsFormOpen(false)
+  const handleToggleQuestionStatus = (q) =>
+    actionLock.runLocked(`toggle-q:${q.id}`, async () => {
+      try {
+        await toggleQuestionActiveStatus(q.id, !q.is_active)
+        setQuestions((prev) => prev.map((item) => (item.id === q.id ? { ...item, is_active: !item.is_active } : item)))
+      } catch (err) {
+        showModal('danger', 'เกิดข้อผิดพลาด', 'เปลี่ยนสถานะไม่สำเร็จ: ' + err.message)
       }
-      setDeleteTarget(null)
-      setSelectedIds((prev) => prev.filter((item) => item !== deleteTarget.id))
-      showModal('success', 'ลบข้อสอบสำเร็จ', 'ลบข้อสอบและไฟล์รูปภาพประกอบออกจากระบบถาวรแล้ว')
-      fetchQuestions(selectedCat, currentPage, sortOrder)
-    } catch (err) {
-      showModal('danger', 'ลบไม่สำเร็จ', err.message)
-    }
-  }
+    })
+
+  const handleConfirmDelete = () =>
+    actionLock.runLocked('delete-q', async () => {
+      if (!deleteTarget) return
+      try {
+        await deleteQuestionWithImages(deleteTarget)
+        if (editingQuestion?.id === deleteTarget.id) {
+          setEditingQuestion(null)
+          setIsFormOpen(false)
+        }
+        setDeleteTarget(null)
+        setSelectedIds((prev) => prev.filter((item) => item !== deleteTarget.id))
+        showModal('success', 'ลบข้อสอบสำเร็จ', 'ลบข้อสอบและไฟล์รูปภาพประกอบออกจากระบบถาวรแล้ว')
+        fetchQuestions(selectedCat, currentPage, sortOrder)
+      } catch (err) {
+        showModal('danger', 'ลบไม่สำเร็จ', err.message)
+      }
+    })
 
   const handleSelectItem = (id) => {
     setSelectedIds((prev) => (prev.includes(id) ? prev.filter((item) => item !== id) : [...prev, id]))
@@ -358,45 +443,48 @@ export function useQuestionManager() {
     }
   }
 
-  const handleBulkStatus = async (targetStatus) => {
-    if (selectedIds.length === 0) return
-    try {
-      await bulkUpdateQuestionStatus(selectedIds, targetStatus)
-      const statusText = targetStatus ? 'เปิดใช้งาน' : 'ซ่อนฉบับร่าง'
-      showModal('success', 'อัปเดตสำเร็จ', `ปรับสถานะข้อสอบจำนวน ${selectedIds.length} ข้อเป็น "${statusText}" เรียบร้อยแล้ว`)
-      setSelectedIds([])
-      fetchQuestions(selectedCat, currentPage, sortOrder)
-    } catch (err) {
-      showModal('danger', 'เกิดข้อผิดพลาด', 'ปรับสถานะกลุ่มไม่สำเร็จ: ' + err.message)
-    }
-  }
+  const handleBulkStatus = (targetStatus) =>
+    actionLock.runLocked('bulk-status-q', async () => {
+      if (selectedIds.length === 0) return
+      try {
+        await bulkUpdateQuestionStatus(selectedIds, targetStatus)
+        const statusText = targetStatus ? 'เปิดใช้งาน' : 'ซ่อนฉบับร่าง'
+        showModal('success', 'อัปเดตสำเร็จ', `ปรับสถานะข้อสอบจำนวน ${selectedIds.length} ข้อเป็น "${statusText}" เรียบร้อยแล้ว`)
+        setSelectedIds([])
+        fetchQuestions(selectedCat, currentPage, sortOrder)
+      } catch (err) {
+        showModal('danger', 'เกิดข้อผิดพลาด', 'ปรับสถานะกลุ่มไม่สำเร็จ: ' + err.message)
+      }
+    })
 
-  const handleBulkMove = async (newCatId) => {
-    if (selectedIds.length === 0 || !newCatId) return
-    try {
-      await bulkMoveQuestionCategory(selectedIds, newCatId)
-      const targetCat = categories.find((c) => c.id === newCatId)
-      showModal('success', 'ย้ายสำเร็จ', `ย้ายข้อสอบจำนวน ${selectedIds.length} ข้อไปยังวิชา "${targetCat?.name || ''}" เรียบร้อยแล้ว`)
-      setSelectedIds([])
-      fetchQuestions(selectedCat, currentPage, sortOrder)
-    } catch (err) {
-      showModal('danger', 'เกิดข้อผิดพลาด', 'ย้ายหมวดหมู่ไม่สำเร็จ: ' + err.message)
-    }
-  }
+  const handleBulkMove = (newCatId) =>
+    actionLock.runLocked('bulk-move-q', async () => {
+      if (selectedIds.length === 0 || !newCatId) return
+      try {
+        await bulkMoveQuestionCategory(selectedIds, newCatId)
+        const targetCat = categories.find((c) => c.id === newCatId)
+        showModal('success', 'ย้ายสำเร็จ', `ย้ายข้อสอบจำนวน ${selectedIds.length} ข้อไปยังวิชา "${targetCat?.name || ''}" เรียบร้อยแล้ว`)
+        setSelectedIds([])
+        fetchQuestions(selectedCat, currentPage, sortOrder)
+      } catch (err) {
+        showModal('danger', 'เกิดข้อผิดพลาด', 'ย้ายหมวดหมู่ไม่สำเร็จ: ' + err.message)
+      }
+    })
 
-  const handleConfirmBulkDelete = async () => {
-    if (selectedIds.length === 0) return
-    try {
-      await bulkDeleteQuestionsWithImages(selectedIds, questions)
-      setShowBulkDeleteConfirm(false)
-      showModal('success', 'ลบกลุ่มสำเร็จ', `ลบข้อสอบจำนวน ${selectedIds.length} ข้อพร้อมไฟล์รูปภาพประกอบออกจากระบบถาวรแล้ว`)
-      setSelectedIds([])
-      fetchQuestions(selectedCat, currentPage, sortOrder)
-    } catch (err) {
-      setShowBulkDeleteConfirm(false)
-      showModal('danger', 'ลบไม่สำเร็จ', err.message)
-    }
-  }
+  const handleConfirmBulkDelete = () =>
+    actionLock.runLocked('bulk-delete-q', async () => {
+      if (selectedIds.length === 0) return
+      try {
+        await bulkDeleteQuestionsWithImages(selectedIds, questions)
+        setShowBulkDeleteConfirm(false)
+        showModal('success', 'ลบกลุ่มสำเร็จ', `ลบข้อสอบจำนวน ${selectedIds.length} ข้อพร้อมไฟล์รูปภาพประกอบออกจากระบบถาวรแล้ว`)
+        setSelectedIds([])
+        fetchQuestions(selectedCat, currentPage, sortOrder)
+      } catch (err) {
+        setShowBulkDeleteConfirm(false)
+        showModal('danger', 'ลบไม่สำเร็จ', err.message)
+      }
+    })
 
   const handleOpenCreateForm = () => {
     if (!selectedCat) return showModal('warning', 'ยังไม่ได้เลือกวิชา', 'กรุณาเลือกหมวดหมู่วิชาก่อนสร้างโจทย์')
@@ -425,6 +513,11 @@ export function useQuestionManager() {
   return {
     navigate,
     categories,
+    filteredCategories,
+    visibleGroups,
+    groupSchemaMissing,
+    selectedGroupFilter,
+    groupCounts,
     questions,
     selectedCat,
     loading,
@@ -459,6 +552,8 @@ export function useQuestionManager() {
     showAIAuditorModal,
     setShowAIAuditorModal,
     auditorInitialTab,
+    showAIFormatterModal,
+    setShowAIFormatterModal,
     flaggedCounts,
     showAIKeyRequired,
     setShowAIKeyRequired,
@@ -484,9 +579,11 @@ export function useQuestionManager() {
     handleGoToAISettings,
     handleOpenAIGenerator,
     handleOpenAIAuditor,
+    handleOpenAIFormatter,
     handleOpenAIExtractor,
     handleConfirmClearCategoryDrafts,
     handleCategoryChange,
+    handleGroupFilterChange,
     handleToggleSortOrder,
     handlePageChange,
     handlePageJumpSubmit,

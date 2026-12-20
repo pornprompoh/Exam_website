@@ -64,6 +64,7 @@
   body {
     background-color: var(--surface-canvas);
     color: var(--text-primary);
+    overflow-x: clip;
     transition: background-color 300ms var(--ease-premium), color 300ms var(--ease-premium);
     -webkit-font-smoothing: antialiased;
     -moz-osx-font-smoothing: grayscale;
@@ -186,6 +187,47 @@
   background: var(--scrollbar-thumb-hover);
 }
 
+/* Auto-fading subtle scrollbar for independent drawer scroll panes */
+.scrollbar-auto-fade {
+  scrollbar-width: thin;
+  scrollbar-color: transparent transparent;
+}
+
+.scrollbar-auto-fade:hover,
+.scrollbar-auto-fade:focus-within {
+  scrollbar-color: var(--scrollbar-thumb) transparent;
+}
+
+.scrollbar-auto-fade::-webkit-scrollbar {
+  width: 5px;
+  height: 5px;
+}
+
+.scrollbar-auto-fade::-webkit-scrollbar-thumb {
+  background: transparent;
+  border-radius: 9999px;
+  transition: background-color 220ms ease;
+}
+
+.scrollbar-auto-fade:hover::-webkit-scrollbar-thumb,
+.scrollbar-auto-fade:focus-within::-webkit-scrollbar-thumb {
+  background: var(--scrollbar-thumb);
+}
+
+.scrollbar-auto-fade::-webkit-scrollbar-thumb:hover {
+  background: var(--scrollbar-thumb-hover);
+}
+
+/* Completely hidden scrollbar for horizontal chip filter rows */
+.scrollbar-none {
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+
+.scrollbar-none::-webkit-scrollbar {
+  display: none;
+}
+
 /* Approved motion curve (0.22, 1, 0.36, 1) — >= 200ms */
 @keyframes fadeIn {
   from { opacity: 0; }
@@ -208,6 +250,7 @@
 }
 
 .animate-fadeIn { animation: fadeIn 260ms var(--ease-premium) both; }
+.animate-opacityIn { animation: fadeIn 160ms ease-out both; }
 .animate-scaleUp { animation: scaleUp 320ms var(--ease-premium) both; }
 .animate-slideLeft { animation: slideLeft 360ms var(--ease-premium) both; }
 .animate-slideUp { animation: slideUp 320ms var(--ease-premium) both; }

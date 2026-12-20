@@ -43,7 +43,7 @@ export default function AdminLayout({ userRole }) {
   }
 
   return (
-    <div className="min-h-dvh bg-[#f8f8f9] dark:bg-[#000000] text-zinc-900 dark:text-zinc-100 pb-24 overflow-x-hidden transition-colors duration-300 ease-premium">
+    <div className="min-h-[calc(100dvh-4rem)] bg-[#f8f8f9] dark:bg-[#000000] text-zinc-900 dark:text-zinc-100 pb-24 overflow-x-clip transition-colors duration-200">
       <a
         href="#admin-main-content"
         className="sr-only focus:not-sr-only focus:fixed focus:top-3 focus:left-3 focus:z-90 focus:px-3 focus:py-2 focus:rounded-lg focus:bg-indigo-600 focus:text-white focus:text-sm focus:font-semibold"

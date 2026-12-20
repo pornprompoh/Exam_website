@@ -2,6 +2,7 @@ import { useState } from 'react'
 import LoadingScreen from '../../../shared/components/LoadingScreen'
 import EmptyState from '../../../shared/components/EmptyState'
 import BatchActionBar from '../../../shared/components/BatchActionBar'
+import { SmoothLoadingBoundary } from '../../../shared/components/SmoothFade'
 import {
   CheckCircleIcon,
   EditIcon,
@@ -12,6 +13,7 @@ import {
   SortIcon,
   TrashIcon
 } from '../../../shared/components/AdminIcons'
+import { getExamTextWhitespaceClass } from '../../../shared/lib/questionFormatHelper'
 
 export default function QuestionList({
   questions,
@@ -101,20 +103,22 @@ export default function QuestionList({
         )}
       </div>
 
-      {loading ? (
-        <LoadingScreen text="กำลังโหลดรายการข้อสอบ..." />
-      ) : questions.length === 0 ? (
-        <EmptyState
-          icon={<InboxIcon className="w-5 h-5 text-zinc-400 dark:text-zinc-500" />}
-          title="ยังไม่มีโจทย์ข้อสอบ"
-          description={
-            userRole === 'admin'
-              ? 'กดปุ่มเพิ่มข้อสอบ หรือใช้เครื่องมือ AI ด้านบนเพื่อนำเข้าโจทย์ชุดแรก'
-              : 'คุณยังไม่ได้สร้างข้อสอบในหมวดหมู่นี้ กดปุ่มเพิ่มข้อสอบด้านบนเพื่อเริ่มต้น'
-          }
-        />
-      ) : (
-        <div className="space-y-3">
+      <SmoothLoadingBoundary
+        isLoading={loading}
+        skeleton={<LoadingScreen text="กำลังโหลดรายการข้อสอบ..." />}
+      >
+        {questions.length === 0 ? (
+          <EmptyState
+            icon={<InboxIcon className="w-5 h-5 text-zinc-400 dark:text-zinc-500" />}
+            title="ยังไม่มีโจทย์ข้อสอบ"
+            description={
+              userRole === 'admin'
+                ? 'กดปุ่มเพิ่มข้อสอบ หรือใช้เครื่องมือ AI ด้านบนเพื่อนำเข้าโจทย์ชุดแรก'
+                : 'คุณยังไม่ได้สร้างข้อสอบในหมวดหมู่นี้ กดปุ่มเพิ่มข้อสอบด้านบนเพื่อเริ่มต้น'
+            }
+          />
+        ) : (
+          <div className="space-y-3">
           {questions.map((q, idx) => {
             const displayIndex =
               sortOrder === 'asc'
@@ -187,7 +191,7 @@ export default function QuestionList({
                         )}
                       </div>
 
-                      <p className="text-sm font-semibold text-zinc-900 dark:text-zinc-100 leading-relaxed break-words [word-break:break-word]">
+                      <p className={`text-sm font-semibold text-zinc-900 dark:text-zinc-100 leading-relaxed ${getExamTextWhitespaceClass(q.question_text)} break-words [overflow-wrap:anywhere] min-w-0`}>
                         {q.question_text}
                       </p>
                     </div>
@@ -259,7 +263,7 @@ export default function QuestionList({
                         >
                           {oIdx + 1}
                         </span>
-                        <span className="break-words [word-break:break-word] flex-1 min-w-0 leading-relaxed">
+                        <span className={`${getExamTextWhitespaceClass(opt)} break-words [overflow-wrap:anywhere] flex-1 min-w-0 leading-relaxed`}>
                           {opt}
                         </span>
                       </div>
@@ -274,7 +278,7 @@ export default function QuestionList({
                       <span>คำอธิบายเฉลย</span>
                     </div>
                     {q.explanation && (
-                      <p className="leading-relaxed text-zinc-600 dark:text-zinc-300 pl-5 break-words [word-break:break-word] min-w-0">
+                      <p className={`leading-relaxed text-zinc-600 dark:text-zinc-300 pl-5 ${getExamTextWhitespaceClass(q.explanation)} break-words [overflow-wrap:anywhere] min-w-0`}>
                         {q.explanation}
                       </p>
                     )}
@@ -293,8 +297,9 @@ export default function QuestionList({
               </article>
             )
           })}
-        </div>
-      )}
+          </div>
+        )}
+      </SmoothLoadingBoundary>
 
       <BatchActionBar
         selectedCount={selectedIds.length}

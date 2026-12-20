@@ -1,4 +1,5 @@
 import {
+  AlignTextIcon,
   ChevronDownIcon,
   FileExtractIcon,
   ShieldCheckIcon,
@@ -19,6 +20,7 @@ export default function QuestionToolsMenu({
   onOpenExtractor,
   onOpenGenerator,
   onOpenAuditor,
+  onOpenFormatter,
   onOpenBulkImport
 }) {
   return (
@@ -102,6 +104,23 @@ export default function QuestionToolsMenu({
                 )}
               </div>
               <p className="text-xs text-zinc-500 dark:text-zinc-400 mt-0.5">สแกนและคัดกรองเฉลยที่อาจผิดพลาด</p>
+            </div>
+          </button>
+
+          <button
+            type="button"
+            role="menuitem"
+            onClick={onOpenFormatter}
+            className="w-full px-3 py-2.5 rounded-lg text-left hover:bg-zinc-100 dark:hover:bg-[#272727] transition-colors duration-300 cursor-pointer flex items-start gap-3"
+          >
+            <AlignTextIcon className="w-4 h-4 text-indigo-600 dark:text-indigo-400 mt-0.5 shrink-0" />
+            <div className="min-w-0 flex-1">
+              <span className="text-sm font-semibold text-zinc-900 dark:text-zinc-100 block">
+                ตรวจและจัดบรรทัดด้วย AI
+              </span>
+              <p className="text-xs text-zinc-500 dark:text-zinc-400 mt-0.5">
+                คัดกรองโจทย์/เฉลยที่ยุบเป็นบรรทัดเดียวแล้วจัดย่อหน้า
+              </p>
             </div>
           </button>
 

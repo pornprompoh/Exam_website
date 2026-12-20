@@ -1,7 +1,7 @@
 import { useState } from 'react'
-import Navbar from '../../../shared/components/Navbar'
 import LoadingScreen from '../../../shared/components/LoadingScreen'
 import ConfirmModal from '../../../shared/components/ConfirmModal'
+import { SmoothLoadingBoundary } from '../../../shared/components/SmoothFade'
 import {
   EditIcon,
   EyeIcon,
@@ -37,7 +37,7 @@ export default function ProfilePage() {
     'w-full px-4 py-2.5 bg-zinc-50 dark:bg-[#1F1F1F] hover:bg-zinc-100/70 dark:hover:bg-[#272727] focus:bg-white dark:focus:bg-[#272727] border border-zinc-200 dark:border-[#313131] rounded-xl text-sm font-medium text-zinc-900 dark:text-zinc-100 placeholder:text-zinc-400 dark:placeholder:text-zinc-500 focus:outline-none focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/20 transition-all duration-300 ease-premium'
 
   return (
-    <div className="min-h-dvh bg-[#f8f8f9] dark:bg-[#000000] font-sans text-zinc-900 dark:text-zinc-100 pb-24 overflow-x-hidden transition-colors duration-300">
+    <div className="pb-24">
       <ConfirmModal
         isOpen={modalConfig.isOpen}
         type={modalConfig.type}
@@ -48,8 +48,6 @@ export default function ProfilePage() {
         onConfirm={closeModal}
         onClose={closeModal}
       />
-
-      <Navbar showNavPills={true} />
 
       <main className="max-w-3xl mx-auto px-4 sm:px-6 pt-6 sm:pt-7 space-y-5 sm:space-y-6 min-w-0">
         <header className="flex items-center gap-3.5 min-w-0">
@@ -66,10 +64,11 @@ export default function ProfilePage() {
           </div>
         </header>
 
-        {loading ? (
-          <LoadingScreen text="กำลังโหลดข้อมูลโปรไฟล์..." />
-        ) : (
-          <>
+        <SmoothLoadingBoundary
+          isLoading={loading}
+          skeleton={<LoadingScreen text="กำลังโหลดข้อมูลโปรไฟล์..." />}
+        >
+          <div className="space-y-5 sm:space-y-6">
             <section className="bg-white dark:bg-[#181818] p-5 sm:p-6 rounded-2xl border border-zinc-200 dark:border-[#272727] flex flex-col sm:flex-row sm:items-center justify-between gap-4 min-w-0 transition-colors duration-300">
               <div className="flex items-center gap-3.5 min-w-0">
                 <div className="w-12 h-12 rounded-xl bg-indigo-600 text-white font-bold text-lg flex items-center justify-center shrink-0">
@@ -232,8 +231,8 @@ export default function ProfilePage() {
                 </div>
               </form>
             </section>
-          </>
-        )}
+          </div>
+        </SmoothLoadingBoundary>
       </main>
     </div>
   )

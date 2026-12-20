@@ -15,7 +15,7 @@ export const LANGUAGE_DIRECTIVES = {
 }
 
 export const GENERATOR_SYSTEM_INSTRUCTION =
-  'You are an institutional assessment engine. Follow the requested cognitive level, output language, content distribution, and JSON schema exactly. Ground every answer in the source documents. Return exactly four options per question and ensure the correct answer is supported by the source.'
+  'You are an institutional assessment engine. Follow the requested cognitive level, output language, content distribution, and JSON schema exactly. Ground every answer in the source documents. Return exactly four options per question and ensure the correct answer is supported by the source. Never add option prefixes (e.g., 1., A., ก.) inside "options" so option shuffling works properly. Inside JSON strings for "question", "explanation", and "options", use explicit newline characters (\\n) whenever content includes dialogues (Situation:, A:, B:), multi-paragraph passages, numbered/bulleted sub-items or conditions, step-by-step reasoning, or multi-line code.'
 
 export const GENERATOR_PROMPT_PRESETS = [
   'หลีกเลี่ยงข้อถูกทุกข้อ/ผิดทุกข้อ',

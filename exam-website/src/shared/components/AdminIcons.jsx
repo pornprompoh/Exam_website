@@ -263,3 +263,75 @@ export function LogOutIcon({ className }) {
     </svg>
   )
 }
+
+export function AlignTextIcon({ className }) {
+  return (
+    <svg {...baseProps(className)}>
+      <path d="M4 6h16" />
+      <path d="M4 12h12" />
+      <path d="M4 18h14" />
+      <path d="m17 15 3 3-3 3" />
+    </svg>
+  )
+}
+
+export function ArrowUpIcon({ className }) {
+  return (
+    <svg {...baseProps(className)}>
+      <path d="M12 19V5M5 12l7-7 7 7" />
+    </svg>
+  )
+}
+
+export function ArrowDownIcon({ className }) {
+  return (
+    <svg {...baseProps(className)}>
+      <path d="M12 5v14M19 12l-7 7-7-7" />
+    </svg>
+  )
+}
+
+export function CheckIcon({ className }) {
+  return (
+    <svg {...baseProps(className)}>
+      <path d="M20 6 9 17l-5-5" />
+    </svg>
+  )
+}
+
+export function Link2Icon({ className }) {
+  return (
+    <svg {...baseProps(className)}>
+      <path d="M9 17H7A5 5 0 0 1 7 7h2" />
+      <path d="M15 7h2a5 5 0 1 1 0 10h-2" />
+      <line x1="8" y1="12" x2="16" y2="12" />
+    </svg>
+  )
+}
+
+export function ExternalLinkIcon({ className }) {
+  return (
+    <svg {...baseProps(className)}>
+      <path d="M15 3h6v6" />
+      <path d="M10 14 21 3" />
+      <path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6" />
+    </svg>
+  )
+}
+
+export function CopyIcon({ className }) {
+  return (
+    <svg {...baseProps(className)}>
+      <rect x="9" y="9" width="13" height="13" rx="2" ry="2" />
+      <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1" />
+    </svg>
+  )
+}
+
+export function FilterIcon({ className }) {
+  return (
+    <svg {...baseProps(className)}>
+      <polygon points="22 3 2 3 10 12.46 10 19 14 21 14 12.46 22 3" />
+    </svg>
+  )
+}

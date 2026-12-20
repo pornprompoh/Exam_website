@@ -1,4 +1,5 @@
 import { CheckCircleIcon, CloseIcon, InfoCircleIcon } from '../../../shared/components/AdminIcons'
+import { getExamTextWhitespaceClass } from '../../../shared/lib/questionFormatHelper'
 
 function LockIcon({ className = 'w-3.5 h-3.5' }) {
   return (
@@ -38,7 +39,7 @@ export default function ExamReviewCard({ question, questionNumber, totalQuestion
         )}
       </div>
 
-      <h3 className="text-zinc-900 dark:text-zinc-100 font-semibold text-base sm:text-lg leading-[1.75] max-w-[68ch] break-words [word-break:break-word]">
+      <h3 className={`text-zinc-900 dark:text-zinc-100 font-semibold text-base sm:text-lg leading-[1.75] max-w-[68ch] ${getExamTextWhitespaceClass(question.question_text)} break-words [overflow-wrap:anywhere] min-w-0`}>
         {question.question_text}
       </h3>
 
@@ -59,12 +60,12 @@ export default function ExamReviewCard({ question, questionNumber, totalQuestion
             {question.displayOptions?.map((optText, optIdx) => (
               <div
                 key={optIdx}
-                className="p-3 rounded-xl border border-zinc-200 dark:border-[#272727] bg-zinc-50/70 dark:bg-[#1F1F1F]/70 text-zinc-600 dark:text-zinc-400 flex items-start gap-3"
+                className="p-3 rounded-xl border border-zinc-200 dark:border-[#272727] bg-zinc-50/70 dark:bg-[#1F1F1F]/70 text-zinc-600 dark:text-zinc-400 flex items-start gap-3 min-w-0"
               >
                 <span className="w-6 h-6 rounded-md bg-zinc-200/80 dark:bg-[#272727] text-zinc-600 dark:text-zinc-400 text-xs font-mono tabular-nums font-semibold flex items-center justify-center shrink-0 mt-0.5">
                   {optIdx + 1}
                 </span>
-                <span className="text-sm leading-[1.7] break-words flex-1">{optText}</span>
+                <span className={`text-sm leading-[1.7] ${getExamTextWhitespaceClass(optText)} break-words [overflow-wrap:anywhere] flex-1 min-w-0`}>{optText}</span>
               </div>
             ))}
           </div>
@@ -107,7 +108,7 @@ export default function ExamReviewCard({ question, questionNumber, totalQuestion
                   >
                     {optIdx + 1}
                   </span>
-                  <span className="text-sm leading-[1.7] break-words flex-1 min-w-0">{optText}</span>
+                  <span className={`text-sm leading-[1.7] ${getExamTextWhitespaceClass(optText)} break-words [overflow-wrap:anywhere] flex-1 min-w-0`}>{optText}</span>
                   {isCorrectOpt && (
                     <span className="shrink-0 inline-flex items-center gap-1 text-xs font-semibold text-emerald-700 dark:text-emerald-300 mt-0.5">
                       <CheckCircleIcon className="w-3.5 h-3.5" />
@@ -126,13 +127,13 @@ export default function ExamReviewCard({ question, questionNumber, totalQuestion
           </div>
 
           {(question.explanation || question.explanation_image_url) && (
-            <div className="p-4 sm:p-5 bg-amber-50/80 dark:bg-[#131209] border border-amber-200 dark:border-amber-500/25 rounded-xl text-zinc-800 dark:text-zinc-200 space-y-2">
+            <div className="p-4 sm:p-5 bg-amber-50/80 dark:bg-[#131209] border border-amber-200 dark:border-amber-500/25 rounded-xl text-zinc-800 dark:text-zinc-200 space-y-2 min-w-0">
               <div className="font-semibold text-amber-900 dark:text-amber-300 text-sm flex items-center gap-2">
                 <InfoCircleIcon className="w-4 h-4 text-amber-600 dark:text-amber-400" />
                 <span>คำอธิบายเฉลย</span>
               </div>
               {question.explanation && (
-                <p className="text-sm text-zinc-700 dark:text-zinc-300 leading-[1.75] whitespace-pre-wrap break-words max-w-[68ch]">
+                <p className={`text-sm text-zinc-700 dark:text-zinc-300 leading-[1.75] ${getExamTextWhitespaceClass(question.explanation)} break-words [overflow-wrap:anywhere] max-w-[68ch] min-w-0`}>
                   {question.explanation}
                 </p>
               )}

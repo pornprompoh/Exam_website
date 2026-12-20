@@ -5,6 +5,7 @@ import { ModalProvider } from '../shared/context/ModalContext'
 import { ThemeProvider } from '../shared/context/ThemeContext'
 import ScrollRestoration from './ScrollRestoration'
 import ProtectedAdminRoute from './ProtectedAdminRoute'
+import UserLayout from './UserLayout'
 
 import LoginPage from '../features/auth/pages/LoginPage'
 import HomePage from '../features/home/pages/HomePage'
@@ -37,12 +38,14 @@ function AppRoutes() {
       <div className={hasNavbar ? 'pt-16' : ''}>
         <Routes>
           <Route path="/login" element={<LoginPage />} />
-          <Route path="/" element={<HomePage />} />
+          <Route element={<UserLayout />}>
+            <Route path="/" element={<HomePage />} />
+            <Route path="/mistakes" element={<MistakeBankPage />} />
+            <Route path="/mistake-bank" element={<MistakeBankPage />} />
+            <Route path="/analytics" element={<AnalyticsPage />} />
+            <Route path="/profile" element={<ProfilePage />} />
+          </Route>
           <Route path="/exam/:categoryId" element={<ExamSessionPage />} />
-          <Route path="/mistakes" element={<MistakeBankPage />} />
-          <Route path="/mistake-bank" element={<MistakeBankPage />} />
-          <Route path="/analytics" element={<AnalyticsPage />} />
-          <Route path="/profile" element={<ProfilePage />} />
           <Route path="/admin/*" element={<ProtectedAdminRoute />} />
           <Route path="*" element={<Navigate to="/" replace />} />
         </Routes>
