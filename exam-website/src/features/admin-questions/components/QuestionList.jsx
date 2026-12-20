@@ -12,6 +12,7 @@ import {
   SortIcon,
   TrashIcon
 } from '../../../shared/components/AdminIcons'
+import { getExamTextWhitespaceClass } from '../../../shared/lib/questionFormatHelper'
 
 export default function QuestionList({
   questions,
@@ -187,7 +188,7 @@ export default function QuestionList({
                         )}
                       </div>
 
-                      <p className="text-sm font-semibold text-zinc-900 dark:text-zinc-100 leading-relaxed break-words [word-break:break-word]">
+                      <p className={`text-sm font-semibold text-zinc-900 dark:text-zinc-100 leading-relaxed ${getExamTextWhitespaceClass(q.question_text)} break-words [overflow-wrap:anywhere] min-w-0`}>
                         {q.question_text}
                       </p>
                     </div>
@@ -259,7 +260,7 @@ export default function QuestionList({
                         >
                           {oIdx + 1}
                         </span>
-                        <span className="break-words [word-break:break-word] flex-1 min-w-0 leading-relaxed">
+                        <span className={`${getExamTextWhitespaceClass(opt)} break-words [overflow-wrap:anywhere] flex-1 min-w-0 leading-relaxed`}>
                           {opt}
                         </span>
                       </div>
@@ -274,7 +275,7 @@ export default function QuestionList({
                       <span>คำอธิบายเฉลย</span>
                     </div>
                     {q.explanation && (
-                      <p className="leading-relaxed text-zinc-600 dark:text-zinc-300 pl-5 break-words [word-break:break-word] min-w-0">
+                      <p className={`leading-relaxed text-zinc-600 dark:text-zinc-300 pl-5 ${getExamTextWhitespaceClass(q.explanation)} break-words [overflow-wrap:anywhere] min-w-0`}>
                         {q.explanation}
                       </p>
                     )}

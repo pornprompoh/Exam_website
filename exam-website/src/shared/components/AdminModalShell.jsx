@@ -20,6 +20,7 @@ export default function AdminModalShell({
   footer = null,
   maxWidth = 'max-w-4xl',
   zIndex = 'z-70',
+  bodyClassName = 'flex-1 overflow-y-auto px-6 py-6 space-y-6',
   children
 }) {
   useEffect(() => {
@@ -80,7 +81,7 @@ export default function AdminModalShell({
           {subHeader}
         </header>
 
-        <div className="flex-1 overflow-y-auto px-6 py-6 space-y-6">{children}</div>
+        <div className={bodyClassName}>{children}</div>
 
         {footer && (
           <footer className="px-6 py-4 border-t border-zinc-200 dark:border-[#272727] bg-zinc-50 dark:bg-[#1F1F1F] shrink-0">

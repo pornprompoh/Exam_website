@@ -1,4 +1,5 @@
 import { CheckCircleIcon, CloseIcon, InfoCircleIcon } from '../../../shared/components/AdminIcons'
+import { getExamTextWhitespaceClass } from '../../../shared/lib/questionFormatHelper'
 
 function ArrowLeftIcon({ className = 'w-4 h-4' }) {
   return (
@@ -62,7 +63,7 @@ export default function QuestionCard({
           )}
         </div>
 
-        <h2 className="text-zinc-900 dark:text-zinc-100 font-semibold text-base sm:text-lg md:text-xl mb-6 leading-[1.75] break-words [word-break:break-word] max-w-[68ch] min-w-0">
+        <h2 className={`text-zinc-900 dark:text-zinc-100 font-semibold text-base sm:text-lg md:text-xl mb-6 leading-[1.75] ${getExamTextWhitespaceClass(currentQ.question_text)} break-words [overflow-wrap:anywhere] max-w-[68ch] min-w-0`}>
           {currentQ.question_text}
         </h2>
 
@@ -125,7 +126,7 @@ export default function QuestionCard({
                 >
                   {optIdx + 1}
                 </span>
-                <span className="text-sm sm:text-base leading-[1.7] break-words [word-break:break-word] flex-1 min-w-0 pt-0.5">
+                <span className={`text-sm sm:text-base leading-[1.7] ${getExamTextWhitespaceClass(optionText)} break-words [overflow-wrap:anywhere] flex-1 min-w-0 pt-0.5`}>
                   {optionText}
                 </span>
                 {examPhase === 'submitted' && isCorrectOption && (
@@ -146,7 +147,7 @@ export default function QuestionCard({
               <span>คำอธิบายเฉลยละเอียด</span>
             </div>
             {currentQ.explanation && (
-              <p className="text-sm text-zinc-700 dark:text-zinc-300 leading-[1.75] break-words [word-break:break-word] max-w-[68ch] mb-3 min-w-0">
+              <p className={`text-sm text-zinc-700 dark:text-zinc-300 leading-[1.75] ${getExamTextWhitespaceClass(currentQ.explanation)} break-words [overflow-wrap:anywhere] max-w-[68ch] mb-3 min-w-0`}>
                 {currentQ.explanation}
               </p>
             )}

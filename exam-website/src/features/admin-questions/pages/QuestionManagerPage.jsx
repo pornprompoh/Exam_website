@@ -7,6 +7,7 @@ import AIKeyRequiredModal from '../../admin-ai/shared/components/AIKeyRequiredMo
 import AIExamGeneratorModal from '../../admin-ai/generator/components/AIExamGeneratorModal'
 import AIExamExtractorModal from '../../admin-ai/extractor/components/AIExamExtractorModal'
 import AIExamAuditorModal from '../../admin-ai/auditor/components/AIExamAuditorModal'
+import AIQuestionFormatterModal from '../../admin-ai/formatter/components/AIQuestionFormatterModal'
 import { QUESTIONS_PER_PAGE } from '../services/questionService'
 import { useQuestionManager } from '../hooks/useQuestionManager'
 import QuestionFilterBar from '../components/QuestionFilterBar'
@@ -77,6 +78,7 @@ export default function QuestionManagerPage() {
         onClose={() => qm.setShowBulkModal(false)}
         categoryId={qm.selectedCat}
         currentUserId={qm.currentUserId}
+        onGoToSettings={qm.handleGoToAISettings}
         onSuccess={() => {
           qm.setCurrentPage(1)
           qm.setSelectedIds([])
@@ -149,6 +151,20 @@ export default function QuestionManagerPage() {
         }}
       />
 
+      <AIQuestionFormatterModal
+        key={`ai-formatter-${qm.selectedCat || 'ALL'}-${qm.showAIFormatterModal ? 'open' : 'closed'}`}
+        isOpen={qm.showAIFormatterModal}
+        onClose={() => qm.setShowAIFormatterModal(false)}
+        categoryId={qm.selectedCat}
+        userRole={qm.userRole}
+        currentUserId={qm.currentUserId}
+        onNotify={qm.showModal}
+        onGoToSettings={qm.handleGoToAISettings}
+        onQuestionsChanged={() => {
+          qm.fetchQuestions(qm.selectedCat, qm.currentPage, qm.sortOrder)
+        }}
+      />
+
       <AdminModalShell
         isOpen={qm.isFormOpen}
         onClose={qm.handleCloseForm}
@@ -192,6 +208,7 @@ export default function QuestionManagerPage() {
             onOpenExtractor={() => qm.handleOpenAIExtractor('extract')}
             onOpenGenerator={qm.handleOpenAIGenerator}
             onOpenAuditor={() => qm.handleOpenAIAuditor(qm.flaggedCounts.categoryFlagged > 0 ? 'flagged' : 'scan')}
+            onOpenFormatter={qm.handleOpenAIFormatter}
             onOpenBulkImport={() => {
               qm.setShowToolsMenu(false)
               qm.setShowBulkModal(true)

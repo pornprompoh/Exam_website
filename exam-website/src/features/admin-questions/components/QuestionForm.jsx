@@ -1,6 +1,7 @@
 /* eslint-disable react-hooks/set-state-in-effect, react-hooks/immutability */
 import { useState, useEffect } from 'react'
 import { CloseIcon, PlusIcon } from '../../../shared/components/AdminIcons'
+import { looksLikeCode, normalizeNewlines } from '../../../shared/lib/questionFormatHelper'
 import { saveQuestionWithImages } from '../services/questionService'
 
 export default function QuestionForm({
@@ -81,16 +82,20 @@ export default function QuestionForm({
       return showModal('warning', 'ข้อมูลไม่ครบ', 'กรุณากรอกตัวเลือกคำตอบให้ครบถ้วนทุกข้อ')
     }
 
+    const normalizedQuestionText = normalizeNewlines(questionText, { preserveIndent: looksLikeCode(questionText) })
+    const normalizedOptions = options.map((opt) => normalizeNewlines(opt, { preserveIndent: looksLikeCode(opt) }))
+    const normalizedExplanation = normalizeNewlines(explanation, { preserveIndent: looksLikeCode(explanation) })
+
     setSaving(true)
     try {
       await saveQuestionWithImages({
         editingQuestion,
         categoryId: selectedCat,
         currentUserId,
-        questionText,
-        options,
+        questionText: normalizedQuestionText,
+        options: normalizedOptions,
         correctOption,
-        explanation,
+        explanation: normalizedExplanation,
         isRandomized,
         isActive,
         imageFile,
@@ -187,7 +192,7 @@ export default function QuestionForm({
             return (
               <div
                 key={idx}
-                className={`flex items-center gap-2.5 p-1.5 rounded-xl border transition-colors duration-300 ${
+                className={`flex items-start gap-2.5 p-1.5 rounded-xl border transition-colors duration-300 min-w-0 ${
                   isCorrect
                     ? 'border-emerald-300 dark:border-emerald-500/40 bg-emerald-50/50 dark:bg-emerald-500/10'
                     : 'border-transparent'
@@ -199,22 +204,22 @@ export default function QuestionForm({
                   checked={isCorrect}
                   onChange={() => setCorrectOption(idx)}
                   aria-label={`กำหนดตัวเลือกที่ ${idx + 1} เป็นคำตอบที่ถูกต้อง`}
-                  className="w-4 h-4 accent-emerald-600 cursor-pointer shrink-0 ml-1"
+                  className="w-4 h-4 accent-emerald-600 cursor-pointer shrink-0 ml-1 mt-2.5"
                 />
-                <input
-                  type="text"
+                <textarea
+                  rows={opt.includes('\n') ? Math.min(4, opt.split('\n').length) : 1}
                   required
-                  placeholder={`ตัวเลือกที่ ${idx + 1}`}
+                  placeholder={`ตัวเลือกที่ ${idx + 1} (กด Enter เพื่อขึ้นบรรทัดใหม่ได้)`}
                   value={opt}
                   onChange={(e) => handleOptionChange(idx, e.target.value)}
-                  className="w-full min-w-0 h-9 px-3 bg-white dark:bg-[#1F1F1F] border border-zinc-200 dark:border-[#272727] rounded-lg text-sm text-zinc-900 dark:text-zinc-100 placeholder:text-zinc-400 dark:placeholder:text-zinc-500 focus:outline-none focus:ring-2 focus:ring-indigo-500 transition-colors duration-300"
+                  className="w-full min-w-0 min-h-9 px-3 py-2 bg-white dark:bg-[#1F1F1F] border border-zinc-200 dark:border-[#272727] rounded-lg text-sm leading-relaxed text-zinc-900 dark:text-zinc-100 placeholder:text-zinc-400 dark:placeholder:text-zinc-500 focus:outline-none focus:ring-2 focus:ring-indigo-500 transition-colors duration-300 resize-y"
                 />
                 {options.length > 2 && (
                   <button
                     type="button"
                     onClick={() => removeOption(idx)}
                     aria-label={`ลบตัวเลือกที่ ${idx + 1}`}
-                    className="w-8 h-8 rounded-lg text-zinc-400 hover:text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-500/10 flex items-center justify-center cursor-pointer shrink-0 transition-colors duration-300"
+                    className="w-8 h-8 mt-0.5 rounded-lg text-zinc-400 hover:text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-500/10 flex items-center justify-center cursor-pointer shrink-0 transition-colors duration-300"
                   >
                     <CloseIcon className="w-3.5 h-3.5" />
                   </button>

@@ -5,6 +5,7 @@ import { AlertTriangleIcon, SparklesIcon } from '../../../../shared/components/A
 import FileUploadDropzone from '../../shared/components/FileUploadDropzone'
 import ExamPreviewTable from '../../shared/components/ExamPreviewTable'
 import AIKeyRequiredModal from '../../shared/components/AIKeyRequiredModal'
+import IncomingFormatAssistBanner from '../../formatter/components/IncomingFormatAssistBanner'
 import { GENERATOR_PROMPT_PRESETS } from '../prompts/examGeneratorPrompt'
 import { generateExamQuestions, saveGeneratedQuestions } from '../services/examGeneratorService'
 import GeneratorSettings from './GeneratorSettings'
@@ -99,6 +100,20 @@ export default function AIExamGeneratorModal({
 
   const removeQuestion = (index) => {
     setQuestions((current) => current.filter((_, itemIndex) => itemIndex !== index))
+  }
+
+  const handleApplyFormatChanges = (patchByIndex) => {
+    setQuestions((current) =>
+      current.map((item, idx) => {
+        const patch = patchByIndex.get(idx)
+        return patch ? { ...item, ...patch } : item
+      })
+    )
+    notify(
+      'success',
+      'นำการจัดบรรทัดไปใช้แล้ว',
+      `อัปเดตรูปแบบการขึ้นบรรทัดใหม่จำนวน ${patchByIndex.size} ข้อในรายการพรีวิวเรียบร้อย`
+    )
   }
 
   const handleSave = async () => {
@@ -241,6 +256,11 @@ export default function AIExamGeneratorModal({
                 </span>
               </div>
             </div>
+            <IncomingFormatAssistBanner
+              questions={questions}
+              onApplyChanges={handleApplyFormatChanges}
+              onRequireApiKey={requireApiKey}
+            />
             <ExamPreviewTable
               questions={questions}
               onSaveQuestion={saveQuestion}

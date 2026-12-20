@@ -1,4 +1,5 @@
 import { AlertTriangleIcon, CheckCircleIcon, CloseIcon, InfoCircleIcon } from '../../../shared/components/AdminIcons'
+import { getExamTextWhitespaceClass } from '../../../shared/lib/questionFormatHelper'
 
 export default function MistakeCard({ item, index, onRequestResolve }) {
   const q = item.questions
@@ -31,7 +32,7 @@ export default function MistakeCard({ item, index, onRequestResolve }) {
       </div>
 
       <div className="p-5 sm:p-7 space-y-5 min-w-0">
-        <h3 className="text-zinc-900 dark:text-zinc-100 font-semibold text-base sm:text-lg leading-[1.75] max-w-[68ch] break-words [word-break:break-word] min-w-0">
+        <h3 className={`text-zinc-900 dark:text-zinc-100 font-semibold text-base sm:text-lg leading-[1.75] max-w-[68ch] ${getExamTextWhitespaceClass(q.question_text)} break-words [overflow-wrap:anywhere] min-w-0`}>
           {q.question_text}
         </h3>
 
@@ -93,7 +94,7 @@ export default function MistakeCard({ item, index, onRequestResolve }) {
                 >
                   {optIdx + 1}
                 </span>
-                <span className="text-sm leading-[1.7] break-words [word-break:break-word] flex-1 min-w-0">
+                <span className={`text-sm leading-[1.7] ${getExamTextWhitespaceClass(optText)} break-words [overflow-wrap:anywhere] flex-1 min-w-0`}>
                   {optText}
                 </span>
                 {statusBadge}
@@ -116,7 +117,7 @@ export default function MistakeCard({ item, index, onRequestResolve }) {
               <span>คำอธิบายเฉลยเพิ่มเติม</span>
             </div>
             {q.explanation && (
-              <p className="text-sm text-zinc-700 dark:text-zinc-300 leading-[1.75] break-words [word-break:break-word] max-w-[68ch] min-w-0">
+              <p className={`text-sm text-zinc-700 dark:text-zinc-300 leading-[1.75] ${getExamTextWhitespaceClass(q.explanation)} break-words [overflow-wrap:anywhere] max-w-[68ch] min-w-0`}>
                 {q.explanation}
               </p>
             )}

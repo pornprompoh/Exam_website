@@ -7,6 +7,7 @@ import {
   SparklesIcon,
   TrashIcon
 } from '../../../../shared/components/AdminIcons'
+import { getExamTextWhitespaceClass, looksLikeCode, normalizeNewlines } from '../../../../shared/lib/questionFormatHelper'
 
 function createDraft(question) {
   return { ...question, options: [...question.options] }
@@ -58,11 +59,11 @@ export default function ExamPreviewTable({
 
     onSaveQuestion(editingIndex, {
       ...draft,
-      question_text: draft.question_text.trim(),
-      options: draft.options.map((option) => option.trim()),
+      question_text: normalizeNewlines(draft.question_text, { preserveIndent: looksLikeCode(draft.question_text) }),
+      options: draft.options.map((option) => normalizeNewlines(option, { preserveIndent: looksLikeCode(option) })),
       correct_option: hasChosenOption ? Number(draft.correct_option) : null,
       answer_status: nextStatus,
-      explanation: (draft.explanation || '').trim()
+      explanation: normalizeNewlines(draft.explanation || '', { preserveIndent: looksLikeCode(draft.explanation) })
     })
     cancelEditing()
   }
@@ -234,7 +235,7 @@ export default function ExamPreviewTable({
                     ตัวเลือกและเฉลย ({displayedQuestion.options.length} ตัวเลือก)
                   </legend>
                   {displayedQuestion.options.map((option, optionIndex) => (
-                    <label key={optionIndex} className="flex items-center gap-2">
+                    <label key={optionIndex} className="flex items-start gap-2 min-w-0">
                       <input
                         type="radio"
                         name={`correct-${itemKey}`}
@@ -245,13 +246,14 @@ export default function ExamPreviewTable({
                         }
                         onChange={() => updateDraft('correct_option', optionIndex)}
                         aria-label={`กำหนดตัวเลือก ${optionIndex + 1} เป็นคำตอบที่ถูกต้อง`}
-                        className="accent-emerald-600 cursor-pointer"
+                        className="accent-emerald-600 cursor-pointer mt-2.5 shrink-0"
                       />
-                      <input
+                      <textarea
+                        rows={String(option || '').includes('\n') ? Math.min(4, String(option).split('\n').length) : 1}
                         value={option}
                         onChange={(e) => updateDraftOption(optionIndex, e.target.value)}
                         aria-label={`ตัวเลือก ${optionIndex + 1}`}
-                        className="min-w-0 flex-1 h-9 rounded-lg border border-zinc-200 dark:border-[#313131] bg-zinc-50 dark:bg-[#1F1F1F] px-2.5 text-sm text-zinc-900 dark:text-zinc-100 outline-none focus:ring-2 focus:ring-indigo-500"
+                        className="min-w-0 flex-1 min-h-9 rounded-lg border border-zinc-200 dark:border-[#313131] bg-zinc-50 dark:bg-[#1F1F1F] px-2.5 py-2 text-sm leading-relaxed text-zinc-900 dark:text-zinc-100 outline-none focus:ring-2 focus:ring-indigo-500 resize-y"
                       />
                     </label>
                   ))}
@@ -287,11 +289,11 @@ export default function ExamPreviewTable({
               </div>
             ) : (
               <>
-                <p className="whitespace-pre-wrap text-sm font-semibold leading-relaxed text-zinc-900 dark:text-zinc-100 break-words">
+                <p className={`${getExamTextWhitespaceClass(item.question_text)} text-sm font-semibold leading-relaxed text-zinc-900 dark:text-zinc-100 break-words [overflow-wrap:anywhere] min-w-0`}>
                   {item.question_text}
                 </p>
 
-                <ul className="grid gap-2 sm:grid-cols-2">
+                <ul className="grid gap-2 sm:grid-cols-2 min-w-0">
                   {item.options.map((option, optionIndex) => {
                     const isCorrect = hasCorrectOption && Number(item.correct_option) === optionIndex
                     const isOverriddenBookOption =
@@ -304,7 +306,7 @@ export default function ExamPreviewTable({
                     return (
                       <li
                         key={optionIndex}
-                        className={`flex items-start gap-2 rounded-xl border p-2.5 text-xs sm:text-sm leading-relaxed ${
+                        className={`flex items-start gap-2 rounded-xl border p-2.5 text-xs sm:text-sm leading-relaxed min-w-0 ${
                           isCorrect
                             ? 'border-emerald-200 dark:border-emerald-500/35 bg-emerald-50/80 dark:bg-emerald-500/10 text-emerald-900 dark:text-emerald-200 font-medium'
                             : isOverriddenBookOption
@@ -323,7 +325,7 @@ export default function ExamPreviewTable({
                         >
                           {isCorrect ? '✓' : String.fromCharCode(65 + optionIndex)}
                         </span>
-                        <span className="whitespace-pre-wrap break-words flex-1">{option}</span>
+                        <span className={`${getExamTextWhitespaceClass(option)} break-words [overflow-wrap:anywhere] flex-1 min-w-0`}>{option}</span>
                         {isCorrect && (
                           <span className="ml-auto shrink-0 text-xs font-semibold text-emerald-700 dark:text-emerald-400">
                             {status === 'ai_overridden' ? 'เฉลย AI' : 'คำตอบ'}
@@ -353,9 +355,9 @@ export default function ExamPreviewTable({
                   </button>
                 )}
 
-                <div className="space-y-1 rounded-xl border border-zinc-200 dark:border-[#272727] bg-zinc-50 dark:bg-[#1F1F1F] p-3">
+                <div className="space-y-1 rounded-xl border border-zinc-200 dark:border-[#272727] bg-zinc-50 dark:bg-[#1F1F1F] p-3 min-w-0">
                   <p className="text-xs font-semibold text-zinc-500 dark:text-zinc-400">คำอธิบายเฉลย</p>
-                  <p className="whitespace-pre-wrap text-xs sm:text-sm leading-relaxed text-zinc-700 dark:text-zinc-300 break-words">
+                  <p className={`${getExamTextWhitespaceClass(item.explanation)} text-xs sm:text-sm leading-relaxed text-zinc-700 dark:text-zinc-300 break-words [overflow-wrap:anywhere] min-w-0`}>
                     {item.explanation ||
                       (status === 'pending_answer' ? 'รอ Pass 2 และ Pass 3 จับคู่และสร้างคำอธิบายเฉลย' : 'ไม่มีคำอธิบาย')}
                   </p>

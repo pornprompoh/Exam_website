@@ -48,6 +48,7 @@ export function useQuestionManager() {
   const [showClearStagingConfirm, setShowClearStagingConfirm] = useState(false)
   const [showAIAuditorModal, setShowAIAuditorModal] = useState(false)
   const [auditorInitialTab, setAuditorInitialTab] = useState('scan')
+  const [showAIFormatterModal, setShowAIFormatterModal] = useState(false)
   const [flaggedCounts, setFlaggedCounts] = useState({ categoryFlagged: 0, totalFlagged: 0 })
   const [showAIKeyRequired, setShowAIKeyRequired] = useState(false)
   const [isFormOpen, setIsFormOpen] = useState(false)
@@ -96,6 +97,7 @@ export function useQuestionManager() {
     setShowAIGeneratorModal(false)
     setShowAIExtractorModal(false)
     setShowAIAuditorModal(false)
+    setShowAIFormatterModal(false)
     navigate('/admin/ai-settings')
   }
 
@@ -145,6 +147,11 @@ export function useQuestionManager() {
     }
     setAuditorInitialTab(initialTab)
     setShowAIAuditorModal(true)
+  }
+
+  const handleOpenAIFormatter = () => {
+    setShowToolsMenu(false)
+    setShowAIFormatterModal(true)
   }
 
   const handleOpenAIExtractor = (initialTab = 'extract') => {
@@ -459,6 +466,8 @@ export function useQuestionManager() {
     showAIAuditorModal,
     setShowAIAuditorModal,
     auditorInitialTab,
+    showAIFormatterModal,
+    setShowAIFormatterModal,
     flaggedCounts,
     showAIKeyRequired,
     setShowAIKeyRequired,
@@ -484,6 +493,7 @@ export function useQuestionManager() {
     handleGoToAISettings,
     handleOpenAIGenerator,
     handleOpenAIAuditor,
+    handleOpenAIFormatter,
     handleOpenAIExtractor,
     handleConfirmClearCategoryDrafts,
     handleCategoryChange,

@@ -1,3 +1,6 @@
+import { looksLikeCode, normalizeNewlines } from '../../../../shared/lib/questionFormatHelper'
+import { stripChoicePrefix } from '../../shared/utils/examTextFormatUtils'
+
 const DUPLICATE_SIMILARITY_THRESHOLD = 0.95
 
 export function parseGeneratorJsonResponse(text) {
@@ -8,19 +11,32 @@ export function parseGeneratorJsonResponse(text) {
 }
 
 export function normalizeGeneratedQuestion(item, index) {
-  const options = Array.isArray(item.options) ? item.options.slice(0, 4).map(String) : []
+  const options = Array.isArray(item.options)
+    ? item.options
+        .slice(0, 4)
+        .map((option) => {
+          const raw = String(option ?? '')
+          return normalizeNewlines(stripChoicePrefix(raw), { preserveIndent: looksLikeCode(raw) })
+        })
+    : []
   const correctAnswer = Number(item.correct_answer)
-  if (!String(item.question || '').trim() || options.length !== 4 || options.some((option) => !option.trim())) {
+  const questionText = normalizeNewlines(String(item.question || ''), {
+    preserveIndent: looksLikeCode(item.question)
+  })
+  const explanationText = normalizeNewlines(String(item.explanation || ''), {
+    preserveIndent: looksLikeCode(item.explanation)
+  })
+  if (!questionText || options.length !== 4 || options.some((option) => !option.trim())) {
     throw new Error(`ข้อมูลข้อสอบข้อที่ ${index + 1} จาก AI ไม่ครบถ้วน`)
   }
   if (!Number.isInteger(correctAnswer) || correctAnswer < 0 || correctAnswer > 3) {
     throw new Error(`เฉลยข้อที่ ${index + 1} จาก AI ไม่ถูกต้อง`)
   }
   return {
-    question_text: String(item.question).trim(),
+    question_text: questionText,
     options,
     correct_option: correctAnswer,
-    explanation: String(item.explanation || '').trim(),
+    explanation: explanationText,
     source_topic: String(item.source_topic || 'ไม่ระบุแหล่งที่มา').trim()
   }
 }

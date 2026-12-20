@@ -263,3 +263,14 @@ export function LogOutIcon({ className }) {
     </svg>
   )
 }
+
+export function AlignTextIcon({ className }) {
+  return (
+    <svg {...baseProps(className)}>
+      <path d="M4 6h16" />
+      <path d="M4 12h12" />
+      <path d="M4 18h14" />
+      <path d="m17 15 3 3-3 3" />
+    </svg>
+  )
+}
