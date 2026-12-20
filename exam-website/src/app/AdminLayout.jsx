@@ -6,12 +6,14 @@ import CategoryManagerPage from '../features/admin-categories/pages/CategoryMana
 import QuestionManagerPage from '../features/admin-questions/pages/QuestionManagerPage'
 import UserManagerPage from '../features/admin-users/pages/UserManagerPage'
 import AISettingsPage from '../features/admin-ai/settings/pages/AISettingsPage'
+import FeedbackInboxPage from '../features/feedback/pages/FeedbackInboxPage'
 
 const TAB_TITLES = {
   categories: 'จัดการหมวดหมู่วิชา',
   questions: 'จัดการคลังข้อสอบ',
   users: 'จัดการผู้ใช้งานและสิทธิ์',
-  'ai-settings': 'ตั้งค่า AI'
+  'ai-settings': 'ตั้งค่า AI',
+  feedback: 'ข้อเสนอแนะจากผู้ใช้งาน'
 }
 
 export default function AdminLayout({ userRole }) {
@@ -34,11 +36,14 @@ export default function AdminLayout({ userRole }) {
     })
   }
 
-  if (location.pathname === '/admin' || !['categories', 'questions', 'users', 'ai-settings'].includes(activeTab)) {
+  if (
+    location.pathname === '/admin' ||
+    !['categories', 'questions', 'users', 'ai-settings', 'feedback'].includes(activeTab)
+  ) {
     return <Navigate to="/admin/categories" replace />
   }
 
-  if (activeTab === 'users' && !isFullAdmin) {
+  if ((activeTab === 'users' || activeTab === 'feedback') && !isFullAdmin) {
     return <Navigate to="/admin/categories" replace />
   }
 
@@ -64,6 +69,7 @@ export default function AdminLayout({ userRole }) {
         {activeTab === 'questions' && <QuestionManagerPage />}
         {activeTab === 'users' && isFullAdmin && <UserManagerPage />}
         {activeTab === 'ai-settings' && <AISettingsPage />}
+        {activeTab === 'feedback' && isFullAdmin && <FeedbackInboxPage />}
       </main>
     </div>
   )

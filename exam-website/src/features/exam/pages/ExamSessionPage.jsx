@@ -145,6 +145,7 @@ export default function ExamSessionPage() {
           userAnswers={exam.userAnswers}
           score={exam.score}
           answeredCount={answeredCount}
+          categoryId={categoryId}
           categoryName={categoryName}
           onRestartExam={exam.handleRestartExam}
           onGoHome={exam.goHome}

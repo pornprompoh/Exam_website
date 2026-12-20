@@ -8,10 +8,16 @@ import {
   CloseIcon,
   LogOutIcon,
   MenuIcon,
+  MessageSquareIcon,
   MoonIcon,
   SunIcon,
   UserIcon
 } from './AdminIcons'
+import FeedbackDrawer from '../../features/feedback/components/FeedbackDrawer'
+import {
+  ADMIN_FEEDBACK_COUNT_EVENT,
+  fetchAdminNewFeedbackCount
+} from '../../features/feedback/services/feedbackService'
 
 const userLinks = [
   { path: '/', label: 'คลังข้อสอบ', mobileLabel: 'คลังข้อสอบ' },
@@ -23,7 +29,8 @@ const adminLinks = [
   { path: '/admin/categories', label: 'หมวดหมู่' },
   { path: '/admin/questions', label: 'คลังข้อสอบ' },
   { path: '/admin/ai-settings', label: 'ตั้งค่า AI' },
-  { path: '/admin/users', label: 'ผู้ใช้งาน', adminOnly: true }
+  { path: '/admin/users', label: 'ผู้ใช้งาน', adminOnly: true },
+  { path: '/admin/feedback', label: 'ข้อเสนอแนะ', adminOnly: true, showNewBadge: true }
 ]
 
 export default function Navbar({
@@ -42,6 +49,8 @@ export default function Navbar({
   const [loading, setLoading] = useState(true)
   const [isProfileOpen, setIsProfileOpen] = useState(false)
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false)
+  const [isFeedbackOpen, setIsFeedbackOpen] = useState(false)
+  const [newFeedbackCount, setNewFeedbackCount] = useState(0)
   const [signOutError, setSignOutError] = useState('')
 
   useEffect(() => {
@@ -82,10 +91,36 @@ export default function Navbar({
   }, [])
 
   const isFullAdmin = role === 'admin'
+  const visibleNewFeedbackCount = isAdminArea && isFullAdmin ? newFeedbackCount : 0
   const visibleAdminLinks = adminLinks.filter((link) => !link.adminOnly || isFullAdmin)
   const links = isAdminArea ? visibleAdminLinks : userLinks
   const isActive = (path) =>
     location.pathname === path || (path === '/mistake-bank' && location.pathname === '/mistakes')
+
+  useEffect(() => {
+    if (!isAdminArea || !isFullAdmin) return undefined
+    let active = true
+
+    const refreshCount = () => {
+      fetchAdminNewFeedbackCount()
+        .then((count) => {
+          if (active) setNewFeedbackCount(count)
+        })
+        .catch(() => {
+          // Ignore count fetch error in navbar
+        })
+    }
+
+    refreshCount()
+    window.addEventListener(ADMIN_FEEDBACK_COUNT_EVENT, refreshCount)
+    return () => {
+      active = false
+      window.removeEventListener(ADMIN_FEEDBACK_COUNT_EVENT, refreshCount)
+    }
+  }, [isAdminArea, isFullAdmin])
+
+  const examPathMatch = location.pathname.match(/^\/exam\/([^/]+)/)
+  const feedbackContextMeta = examPathMatch ? { category_id: examPathMatch[1] } : {}
 
   const getDisplayName = () =>
     user?.user_metadata?.display_name || user?.email?.split('@')[0] || (isAdminArea ? 'ผู้ดูแลระบบ' : 'ผู้ใช้งาน')
@@ -124,13 +159,14 @@ export default function Navbar({
 
   const linkClass = (path, mobile = false) => {
     if (mobile) {
-      return `block px-3 py-2.5 rounded-xl text-sm font-semibold transition-colors duration-100 ${
+      return `flex items-center justify-between gap-2 px-3 py-2.5 rounded-xl text-sm font-semibold transition-colors duration-100 ${
         isActive(path)
           ? 'bg-indigo-50 text-indigo-700 dark:bg-indigo-500/15 dark:text-indigo-300'
           : 'text-zinc-600 hover:bg-zinc-100 dark:text-zinc-300 dark:hover:bg-[#272727]'
       }`
     }
-    return `px-3 py-1.5 rounded-lg text-sm leading-5 font-semibold whitespace-nowrap shrink-0 border transition-colors duration-100 flex items-center gap-1.5 ${
+    const horizontalPadding = isAdminArea ? 'px-2.5 xl:px-3' : 'px-3'
+    return `${horizontalPadding} py-1.5 rounded-lg text-sm leading-5 font-semibold whitespace-nowrap shrink-0 border transition-colors duration-100 flex items-center gap-1.5 ${
       isActive(path)
         ? 'bg-white text-zinc-900 border-zinc-200/70 shadow-2xs dark:bg-[#272727] dark:text-zinc-100 dark:border-[#363636]'
         : 'bg-transparent border-transparent text-zinc-600 hover:text-zinc-900 dark:text-zinc-400 dark:hover:text-zinc-100'
@@ -138,6 +174,7 @@ export default function Navbar({
   }
 
   return (
+    <>
     <nav className="fixed top-0 left-0 right-0 z-40 w-full backdrop-blur-md border-b transition-colors duration-200 bg-white/90 dark:bg-[#181818]/90 border-zinc-200 dark:border-[#272727]">
       <div
         className={`max-w-7xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-4 ${
@@ -181,6 +218,14 @@ export default function Navbar({
                 className={linkClass(link.path)}
               >
                 <span>{link.label}</span>
+                {link.showNewBadge && visibleNewFeedbackCount > 0 && (
+                  <span
+                    aria-label={`${visibleNewFeedbackCount} ข้อเสนอแนะใหม่`}
+                    className="inline-flex items-center justify-center min-w-[18px] h-[18px] px-1 rounded-full text-[11px] font-mono tabular-nums font-bold leading-none bg-indigo-600 text-white"
+                  >
+                    {visibleNewFeedbackCount > 99 ? '99+' : visibleNewFeedbackCount}
+                  </span>
+                )}
               </Link>
             ))}
           </div>
@@ -257,6 +302,19 @@ export default function Navbar({
                         <UserIcon className="w-4 h-4 text-zinc-400" />
                         <span>ตั้งค่าบัญชีและรหัสผ่าน</span>
                       </Link>
+
+                      <button
+                        type="button"
+                        role="menuitem"
+                        onClick={() => {
+                          setIsProfileOpen(false)
+                          setIsFeedbackOpen(true)
+                        }}
+                        className="w-full px-3 py-2 text-left rounded-xl text-xs font-semibold transition-colors duration-300 flex items-center gap-2 cursor-pointer text-zinc-700 hover:bg-zinc-100 dark:text-zinc-300 dark:hover:bg-[#272727]"
+                      >
+                        <MessageSquareIcon className="w-4 h-4 text-zinc-400" />
+                        <span>ส่งข้อเสนอแนะ</span>
+                      </button>
 
                       <button
                         type="button"
@@ -343,7 +401,15 @@ export default function Navbar({
                 onClick={() => setIsMobileMenuOpen(false)}
                 className={linkClass(link.path, true)}
               >
-                {link.mobileLabel || link.label}
+                <span>{link.mobileLabel || link.label}</span>
+                {link.showNewBadge && visibleNewFeedbackCount > 0 && (
+                  <span
+                    aria-label={`${visibleNewFeedbackCount} ข้อเสนอแนะใหม่`}
+                    className="inline-flex items-center justify-center min-w-[20px] h-5 px-1.5 rounded-full text-[11px] font-mono tabular-nums font-bold leading-none bg-indigo-600 text-white"
+                  >
+                    {visibleNewFeedbackCount > 99 ? '99+' : visibleNewFeedbackCount}
+                  </span>
+                )}
               </Link>
             ))}
             {!isAdminArea && (role === 'creator' || role === 'admin') && (
@@ -380,6 +446,18 @@ export default function Navbar({
 
               <button
                 type="button"
+                onClick={() => {
+                  setIsMobileMenuOpen(false)
+                  setIsFeedbackOpen(true)
+                }}
+                className="flex items-center gap-2 w-full px-3 py-2.5 rounded-xl text-sm font-semibold bg-zinc-100 text-zinc-700 dark:bg-[#1F1F1F] dark:text-zinc-200 cursor-pointer"
+              >
+                <MessageSquareIcon className="w-4 h-4 text-zinc-400" />
+                <span>ส่งข้อเสนอแนะ</span>
+              </button>
+
+              <button
+                type="button"
                 onClick={toggleTheme}
                 className="w-full px-3 py-2.5 rounded-xl text-sm font-semibold flex items-center justify-between bg-zinc-100 text-zinc-700 dark:bg-[#1F1F1F] dark:text-zinc-200 cursor-pointer"
               >
@@ -406,5 +484,13 @@ export default function Navbar({
         </div>
       )}
     </nav>
+
+    <FeedbackDrawer
+      isOpen={isFeedbackOpen}
+      onClose={() => setIsFeedbackOpen(false)}
+      contextPage={location.pathname}
+      contextMeta={feedbackContextMeta}
+    />
+    </>
   )
 }

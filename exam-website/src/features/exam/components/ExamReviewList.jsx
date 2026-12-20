@@ -1,5 +1,6 @@
 import { useState, useMemo, useRef } from 'react'
 import { CheckCircleIcon, InboxIcon } from '../../../shared/components/AdminIcons'
+import FirstExamFeedbackBanner from '../../feedback/components/FirstExamFeedbackBanner'
 import ExamReviewCard from './ExamReviewCard'
 
 const PAGE_SIZE_OPTIONS = [20, 25, 30, 50]
@@ -29,6 +30,7 @@ export default function ExamReviewList({
   userAnswers,
   score,
   answeredCount,
+  categoryId = '',
   categoryName,
   onRestartExam,
   onGoHome
@@ -219,6 +221,8 @@ export default function ExamReviewList({
           </div>
         </div>
       </section>
+
+      <FirstExamFeedbackBanner categoryId={categoryId} />
 
       <div
         ref={reviewTopRef}
