@@ -1,5 +1,4 @@
 import { useState } from 'react'
-import Navbar from '../../../shared/components/Navbar'
 import LoadingScreen from '../../../shared/components/LoadingScreen'
 import EmptyState from '../../../shared/components/EmptyState'
 import ConfirmModal from '../../../shared/components/ConfirmModal'
@@ -28,7 +27,7 @@ export default function MistakeBankPage() {
   })
 
   return (
-    <div className="min-h-dvh bg-[#f8f8f9] dark:bg-[#000000] font-sans text-zinc-900 dark:text-zinc-100 pb-24 overflow-x-hidden transition-colors duration-300">
+    <div className="pb-24">
       <ConfirmModal
         isOpen={!!modalTarget}
         type="success"
@@ -45,8 +44,6 @@ export default function MistakeBankPage() {
         onClose={() => setModalTarget(null)}
         onConfirm={handleConfirmResolve}
       />
-
-      <Navbar showNavPills={true} />
 
       <main className="max-w-5xl mx-auto px-4 sm:px-6 pt-6 sm:pt-7 space-y-5 min-w-0">
         <header className="flex flex-col sm:flex-row sm:items-center justify-between gap-3.5">

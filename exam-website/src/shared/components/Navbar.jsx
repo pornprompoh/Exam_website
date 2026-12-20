@@ -124,60 +124,79 @@ export default function Navbar({
 
   const linkClass = (path, mobile = false) => {
     if (mobile) {
-      return `block px-3 py-2.5 rounded-xl text-sm font-semibold transition-all duration-300 ease-premium ${
+      return `block px-3 py-2.5 rounded-xl text-sm font-semibold transition-colors duration-100 ${
         isActive(path)
           ? 'bg-indigo-50 text-indigo-700 dark:bg-indigo-500/15 dark:text-indigo-300'
           : 'text-zinc-600 hover:bg-zinc-100 dark:text-zinc-300 dark:hover:bg-[#272727]'
       }`
     }
-    return `px-3 py-1.5 rounded-lg text-sm font-semibold whitespace-nowrap transition-all duration-300 ease-premium flex items-center gap-1.5 ${
+    return `px-3 py-1.5 rounded-lg text-sm leading-5 font-semibold whitespace-nowrap shrink-0 border transition-colors duration-100 flex items-center gap-1.5 ${
       isActive(path)
-        ? 'bg-white text-zinc-900 shadow-xs dark:bg-[#272727] dark:text-zinc-100'
-        : 'text-zinc-600 hover:text-zinc-900 dark:text-zinc-400 dark:hover:text-zinc-100'
+        ? 'bg-white text-zinc-900 border-zinc-200/70 shadow-2xs dark:bg-[#272727] dark:text-zinc-100 dark:border-[#363636]'
+        : 'bg-transparent border-transparent text-zinc-600 hover:text-zinc-900 dark:text-zinc-400 dark:hover:text-zinc-100'
     }`
   }
 
   return (
-    <nav
-      key={location.pathname}
-      className="fixed top-0 left-0 right-0 z-40 w-full backdrop-blur-md border-b transition-colors duration-300 ease-premium bg-white/90 dark:bg-[#181818]/90 border-zinc-200 dark:border-[#272727]"
-    >
-      <div className="max-w-7xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-4">
-        {customLeftContent || (
-          <Link to={isAdminArea ? '/admin/categories' : '/'} className="flex items-center gap-2.5 shrink-0 group">
-            <span className="w-8 h-8 rounded-lg flex items-center justify-center bg-indigo-600 text-white transition-transform duration-300 ease-premium group-active:scale-[0.96]">
-              <BoltIcon className="w-4 h-4" />
-            </span>
-            <span className="flex flex-col min-w-0">
-              <span className="text-sm font-bold tracking-tight leading-none text-zinc-900 dark:text-zinc-100">
-                Exam<span className="text-indigo-600 dark:text-indigo-400">Bank</span>
+    <nav className="fixed top-0 left-0 right-0 z-40 w-full backdrop-blur-md border-b transition-colors duration-200 bg-white/90 dark:bg-[#181818]/90 border-zinc-200 dark:border-[#272727]">
+      <div
+        className={`max-w-7xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-4 ${
+          showNavPills ? 'lg:grid lg:grid-cols-[1fr_auto_1fr] lg:items-center' : ''
+        }`}
+      >
+        <div className="flex items-center min-w-0 lg:justify-self-start">
+          {customLeftContent || (
+            <Link
+              to={isAdminArea ? '/admin/categories' : '/'}
+              onClick={() => {
+                setIsProfileOpen(false)
+                setIsMobileMenuOpen(false)
+              }}
+              className="flex items-center gap-2.5 shrink-0"
+            >
+              <span className="w-8 h-8 rounded-lg flex items-center justify-center bg-indigo-600 text-white shrink-0">
+                <BoltIcon className="w-4 h-4" />
               </span>
-              {isAdminArea && (
-                <span className="text-xs font-medium text-zinc-500 dark:text-zinc-400 leading-none mt-1">
-                  {isFullAdmin ? 'Admin' : 'Creator'}
+              <span className="flex flex-col min-w-0">
+                <span className="text-sm font-bold tracking-tight leading-none text-zinc-900 dark:text-zinc-100 whitespace-nowrap">
+                  Exam<span className="text-indigo-600 dark:text-indigo-400">Bank</span>
                 </span>
-              )}
-            </span>
-          </Link>
-        )}
+                {isAdminArea && (
+                  <span className="text-xs font-medium text-zinc-500 dark:text-zinc-400 leading-none mt-1 whitespace-nowrap">
+                    {isFullAdmin ? 'Admin' : 'Creator'}
+                  </span>
+                )}
+              </span>
+            </Link>
+          )}
+        </div>
 
         {showNavPills && (
-          <div className="hidden lg:flex items-center p-1 rounded-xl border bg-zinc-100 border-zinc-200 dark:bg-[#1F1F1F] dark:border-[#272727]">
+          <div className="hidden lg:flex items-center gap-0.5 p-1 rounded-xl border bg-zinc-100 border-zinc-200 dark:bg-[#1F1F1F] dark:border-[#272727] lg:justify-self-center shrink-0">
             {links.map((link) => (
-              <Link key={link.path} to={link.path} className={linkClass(link.path)}>
+              <Link
+                key={link.path}
+                to={link.path}
+                onClick={() => setIsProfileOpen(false)}
+                className={linkClass(link.path)}
+              >
                 <span>{link.label}</span>
               </Link>
             ))}
           </div>
         )}
 
-        <div className="hidden lg:flex items-center gap-2 shrink-0">
+        <div
+          className={`${
+            showNavPills ? 'hidden lg:flex lg:justify-self-end' : 'flex'
+          } items-center gap-2 shrink-0`}
+        >
           {!customRightContent && (
             <>
               {isAdminArea && (
                 <Link
                   to="/"
-                  className="px-3 py-2 whitespace-nowrap bg-zinc-100 hover:bg-zinc-200 text-zinc-700 dark:bg-[#1F1F1F] dark:hover:bg-[#272727] dark:text-zinc-200 border border-zinc-200 dark:border-[#272727] rounded-xl text-sm font-semibold transition-all duration-300 ease-premium active:scale-[0.98]"
+                  className="px-3 py-2 whitespace-nowrap bg-zinc-100 hover:bg-zinc-200 text-zinc-700 dark:bg-[#1F1F1F] dark:hover:bg-[#272727] dark:text-zinc-200 border border-zinc-200 dark:border-[#272727] rounded-xl text-sm font-semibold transition-colors duration-150 shrink-0"
                 >
                   หน้าผู้สอบ
                 </Link>
@@ -185,7 +204,7 @@ export default function Navbar({
               {!isAdminArea && (role === 'creator' || role === 'admin') && (
                 <Link
                   to="/admin/categories"
-                  className="px-3 py-2 whitespace-nowrap bg-zinc-900 hover:bg-zinc-800 dark:bg-indigo-600 dark:hover:bg-indigo-500 text-white rounded-xl text-sm font-semibold transition-all duration-300 ease-premium active:scale-[0.98]"
+                  className="px-3 py-2 whitespace-nowrap bg-zinc-900 hover:bg-zinc-800 dark:bg-indigo-600 dark:hover:bg-indigo-500 text-white rounded-xl text-sm font-semibold transition-colors duration-150 shrink-0"
                 >
                   ระบบหลังบ้าน
                 </Link>
@@ -201,7 +220,7 @@ export default function Navbar({
                   onClick={() => setIsProfileOpen(!isProfileOpen)}
                   aria-expanded={isProfileOpen}
                   aria-haspopup="menu"
-                  className="flex items-center gap-2 pl-2 pr-2.5 py-1.5 rounded-xl text-sm font-semibold transition-all duration-300 ease-premium active:scale-[0.98] cursor-pointer bg-zinc-50 hover:bg-zinc-100 border border-zinc-200 text-zinc-700 dark:bg-[#1F1F1F] dark:hover:bg-[#272727] dark:border-[#272727] dark:text-zinc-200"
+                  className="flex items-center gap-2 pl-2 pr-2.5 py-1.5 rounded-xl text-sm font-semibold whitespace-nowrap shrink-0 transition-colors duration-150 cursor-pointer bg-zinc-50 hover:bg-zinc-100 border border-zinc-200 text-zinc-700 dark:bg-[#1F1F1F] dark:hover:bg-[#272727] dark:border-[#272727] dark:text-zinc-200"
                 >
                   <span className="w-6 h-6 rounded-lg font-semibold flex items-center justify-center text-xs uppercase bg-indigo-100 text-indigo-700 dark:bg-indigo-500/20 dark:text-indigo-300">
                     {getDisplayName().charAt(0)}
@@ -278,27 +297,29 @@ export default function Navbar({
             ))}
         </div>
 
-        <div className="flex lg:hidden items-center gap-2">
-          {isAdminArea && (
-            <Link
-              to="/"
-              className="px-3 py-2 whitespace-nowrap bg-zinc-100 dark:bg-[#1F1F1F] text-zinc-700 dark:text-zinc-200 border border-zinc-200 dark:border-[#272727] rounded-xl text-xs font-semibold"
-            >
-              หน้าผู้สอบ
-            </Link>
-          )}
-          {!customRightContent && (
-            <button
-              type="button"
-              onClick={() => setIsMobileMenuOpen(!isMobileMenuOpen)}
-              className="w-9 h-9 rounded-xl transition-all duration-300 ease-premium active:scale-[0.98] cursor-pointer bg-zinc-100 dark:bg-[#1F1F1F] text-zinc-700 dark:text-zinc-200 border border-zinc-200 dark:border-[#272727] flex items-center justify-center"
-              aria-label="เปิดหรือปิดเมนู"
-              aria-expanded={isMobileMenuOpen}
-            >
-              {isMobileMenuOpen ? <CloseIcon className="w-4 h-4" /> : <MenuIcon className="w-4 h-4" />}
-            </button>
-          )}
-        </div>
+        {showNavPills && (
+          <div className="flex lg:hidden items-center gap-2 shrink-0">
+            {isAdminArea && (
+              <Link
+                to="/"
+                className="px-3 py-2 whitespace-nowrap bg-zinc-100 dark:bg-[#1F1F1F] text-zinc-700 dark:text-zinc-200 border border-zinc-200 dark:border-[#272727] rounded-xl text-xs font-semibold"
+              >
+                หน้าผู้สอบ
+              </Link>
+            )}
+            {!customRightContent && (
+              <button
+                type="button"
+                onClick={() => setIsMobileMenuOpen(!isMobileMenuOpen)}
+                className="w-9 h-9 rounded-xl transition-colors duration-150 cursor-pointer bg-zinc-100 dark:bg-[#1F1F1F] text-zinc-700 dark:text-zinc-200 border border-zinc-200 dark:border-[#272727] flex items-center justify-center"
+                aria-label="เปิดหรือปิดเมนู"
+                aria-expanded={isMobileMenuOpen}
+              >
+                {isMobileMenuOpen ? <CloseIcon className="w-4 h-4" /> : <MenuIcon className="w-4 h-4" />}
+              </button>
+            )}
+          </div>
+        )}
       </div>
 
       {signOutError && (

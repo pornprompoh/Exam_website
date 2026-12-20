@@ -1,7 +1,6 @@
 import { useState, useEffect, useMemo } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { supabase } from '../../../shared/lib/supabase'
-import Navbar from '../../../shared/components/Navbar'
 import LoadingScreen from '../../../shared/components/LoadingScreen'
 import EmptyState from '../../../shared/components/EmptyState'
 import { AlertTriangleIcon, FolderIcon, SearchIcon } from '../../../shared/components/AdminIcons'
@@ -150,10 +149,7 @@ export default function HomePage() {
   const containerWidthClass = filteredCategories.length >= 4 ? 'max-w-6xl' : 'max-w-5xl'
 
   return (
-    <div className="min-h-dvh bg-[#f8f8f9] dark:bg-[#000000] text-zinc-900 dark:text-zinc-100 font-sans pb-20 transition-colors duration-300">
-      <Navbar />
-
-      <main className={`${containerWidthClass} mx-auto px-4 sm:px-6 pt-4 sm:pt-6 space-y-4 sm:space-y-5`}>
+    <main className={`${containerWidthClass} mx-auto px-4 sm:px-6 pt-4 sm:pt-6 pb-20 space-y-4 sm:space-y-5`}>
         {/* Compact Responsive Header: 1 clean row on mobile, compact title + subtitle on tablet/desktop */}
         <header className="flex items-center justify-between gap-3">
           <div className="flex items-center gap-3 min-w-0">
@@ -240,6 +236,5 @@ export default function HomePage() {
           </div>
         )}
       </main>
-    </div>
   )
 }

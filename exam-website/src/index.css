@@ -64,6 +64,7 @@
   body {
     background-color: var(--surface-canvas);
     color: var(--text-primary);
+    overflow-x: clip;
     transition: background-color 300ms var(--ease-premium), color 300ms var(--ease-premium);
     -webkit-font-smoothing: antialiased;
     -moz-osx-font-smoothing: grayscale;
