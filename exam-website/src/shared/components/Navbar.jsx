@@ -130,7 +130,7 @@ export default function Navbar({
           : 'text-zinc-600 hover:bg-zinc-100 dark:text-zinc-300 dark:hover:bg-[#272727]'
       }`
     }
-    return `px-3 py-1.5 rounded-lg text-sm font-semibold transition-all duration-300 ease-premium flex items-center gap-1.5 ${
+    return `px-3 py-1.5 rounded-lg text-sm font-semibold whitespace-nowrap transition-all duration-300 ease-premium flex items-center gap-1.5 ${
       isActive(path)
         ? 'bg-white text-zinc-900 shadow-xs dark:bg-[#272727] dark:text-zinc-100'
         : 'text-zinc-600 hover:text-zinc-900 dark:text-zinc-400 dark:hover:text-zinc-100'
@@ -162,7 +162,7 @@ export default function Navbar({
         )}
 
         {showNavPills && (
-          <div className="hidden md:flex items-center p-1 rounded-xl border bg-zinc-100 border-zinc-200 dark:bg-[#1F1F1F] dark:border-[#272727]">
+          <div className="hidden lg:flex items-center p-1 rounded-xl border bg-zinc-100 border-zinc-200 dark:bg-[#1F1F1F] dark:border-[#272727]">
             {links.map((link) => (
               <Link key={link.path} to={link.path} className={linkClass(link.path)}>
                 <span>{link.label}</span>
@@ -171,13 +171,13 @@ export default function Navbar({
           </div>
         )}
 
-        <div className="hidden md:flex items-center gap-2 shrink-0">
+        <div className="hidden lg:flex items-center gap-2 shrink-0">
           {!customRightContent && (
             <>
               {isAdminArea && (
                 <Link
                   to="/"
-                  className="px-3 py-2 bg-zinc-100 hover:bg-zinc-200 text-zinc-700 dark:bg-[#1F1F1F] dark:hover:bg-[#272727] dark:text-zinc-200 border border-zinc-200 dark:border-[#272727] rounded-xl text-sm font-semibold transition-all duration-300 ease-premium active:scale-[0.98]"
+                  className="px-3 py-2 whitespace-nowrap bg-zinc-100 hover:bg-zinc-200 text-zinc-700 dark:bg-[#1F1F1F] dark:hover:bg-[#272727] dark:text-zinc-200 border border-zinc-200 dark:border-[#272727] rounded-xl text-sm font-semibold transition-all duration-300 ease-premium active:scale-[0.98]"
                 >
                   หน้าผู้สอบ
                 </Link>
@@ -185,7 +185,7 @@ export default function Navbar({
               {!isAdminArea && (role === 'creator' || role === 'admin') && (
                 <Link
                   to="/admin/categories"
-                  className="px-3 py-2 bg-zinc-900 hover:bg-zinc-800 dark:bg-indigo-600 dark:hover:bg-indigo-500 text-white rounded-xl text-sm font-semibold transition-all duration-300 ease-premium active:scale-[0.98]"
+                  className="px-3 py-2 whitespace-nowrap bg-zinc-900 hover:bg-zinc-800 dark:bg-indigo-600 dark:hover:bg-indigo-500 text-white rounded-xl text-sm font-semibold transition-all duration-300 ease-premium active:scale-[0.98]"
                 >
                   ระบบหลังบ้าน
                 </Link>
@@ -278,11 +278,11 @@ export default function Navbar({
             ))}
         </div>
 
-        <div className="flex md:hidden items-center gap-2">
+        <div className="flex lg:hidden items-center gap-2">
           {isAdminArea && (
             <Link
               to="/"
-              className="px-3 py-2 bg-zinc-100 dark:bg-[#1F1F1F] text-zinc-700 dark:text-zinc-200 border border-zinc-200 dark:border-[#272727] rounded-xl text-xs font-semibold"
+              className="px-3 py-2 whitespace-nowrap bg-zinc-100 dark:bg-[#1F1F1F] text-zinc-700 dark:text-zinc-200 border border-zinc-200 dark:border-[#272727] rounded-xl text-xs font-semibold"
             >
               หน้าผู้สอบ
             </Link>
@@ -313,7 +313,7 @@ export default function Navbar({
       {customBottomContent}
 
       {isMobileMenuOpen && showNavPills && (
-        <div className="md:hidden backdrop-blur-md border-b px-4 pt-2 pb-6 space-y-3 animate-fadeIn bg-white/95 border-zinc-200 dark:bg-[#181818]/95 dark:border-[#272727]">
+        <div className="lg:hidden backdrop-blur-md border-b px-4 pt-2 pb-6 space-y-3 animate-fadeIn bg-white/95 border-zinc-200 dark:bg-[#181818]/95 dark:border-[#272727]">
           <div className="space-y-1">
             {links.map((link) => (
               <Link
@@ -325,6 +325,15 @@ export default function Navbar({
                 {link.mobileLabel || link.label}
               </Link>
             ))}
+            {!isAdminArea && (role === 'creator' || role === 'admin') && (
+              <Link
+                to="/admin/categories"
+                onClick={() => setIsMobileMenuOpen(false)}
+                className="block px-3 py-2.5 rounded-xl text-sm font-semibold bg-zinc-900 text-white dark:bg-indigo-600 dark:text-white transition-colors"
+              >
+                ระบบหลังบ้าน
+              </Link>
+            )}
           </div>
 
           {user && (

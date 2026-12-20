@@ -10,6 +10,7 @@ import {
   CloseIcon,
   EditIcon,
   FolderIcon,
+  Link2Icon,
   PlusIcon,
   SortIcon,
   TrashIcon,
@@ -184,6 +185,57 @@ export default function CategoryManagerPage() {
               onChange={(e) => cm.setDescription(e.target.value)}
               className="w-full px-3.5 py-2.5 bg-zinc-50 dark:bg-[#1F1F1F] border border-zinc-200 dark:border-[#272727] rounded-xl text-sm text-zinc-900 dark:text-zinc-100 placeholder:text-zinc-400 dark:placeholder:text-zinc-500 focus:outline-none focus:ring-2 focus:ring-indigo-500 transition-colors duration-300 resize-y"
             />
+          </div>
+
+          <div className="space-y-1.5">
+            <label htmlFor="cat-source-url-input" className="block text-xs font-semibold text-zinc-700 dark:text-zinc-300">
+              ลิงก์แหล่งที่มา (ไม่บังคับ)
+            </label>
+            <div className="relative">
+              <Link2Icon className="w-4 h-4 text-zinc-400 dark:text-zinc-500 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+              <input
+                id="cat-source-url-input"
+                type="text"
+                inputMode="url"
+                autoComplete="url"
+                placeholder="https://drive.google.com/... หรือ https://facebook.com/..."
+                value={cm.sourceUrl}
+                onChange={(e) => {
+                  cm.setSourceUrl(e.target.value)
+                  if (cm.sourceUrlError) cm.setSourceUrlError('')
+                }}
+                className={`w-full h-10 pl-9 pr-3.5 bg-zinc-50 dark:bg-[#1F1F1F] border rounded-xl text-sm text-zinc-900 dark:text-zinc-100 placeholder:text-zinc-400 dark:placeholder:text-zinc-500 focus:outline-none focus:ring-2 transition-colors duration-300 ${
+                  cm.sourceUrlError
+                    ? 'border-rose-400 dark:border-rose-500/60 focus:ring-rose-500/30'
+                    : 'border-zinc-200 dark:border-[#272727] focus:ring-indigo-500'
+                }`}
+              />
+            </div>
+
+            {cm.sourceUrlError ? (
+              <p role="alert" className="text-xs font-medium text-rose-600 dark:text-rose-400">
+                {cm.sourceUrlError}
+              </p>
+            ) : (
+              <p className="text-[11px] text-zinc-500 dark:text-zinc-400 leading-relaxed">
+                แนบลิงก์ต้นทาง (http:// หรือ https://) แยกจากคำอธิบาย เพื่อให้การ์ดหน้าผู้เรียนดูสะอาดตา
+              </p>
+            )}
+
+            {cm.legacyDescriptionSource && (
+              <div className="rounded-xl border border-indigo-200/80 dark:border-indigo-500/30 bg-indigo-50/70 dark:bg-indigo-500/10 p-2.5 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                <p className="text-[11px] text-indigo-900 dark:text-indigo-200 leading-snug min-w-0 truncate" title={cm.legacyDescriptionSource.extractedUrl}>
+                  พบลิงก์ในคำอธิบาย: <span className="font-mono">{cm.legacyDescriptionSource.extractedUrl}</span>
+                </p>
+                <button
+                  type="button"
+                  onClick={cm.handleMigrateLegacySourceUrl}
+                  className="h-7 px-2.5 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-[11px] font-semibold shrink-0 cursor-pointer transition-colors"
+                >
+                  ย้ายลิงก์จากคำอธิบายมาใส่ช่องนี้
+                </button>
+              </div>
+            )}
           </div>
 
           <div className="pt-4 border-t border-zinc-200 dark:border-[#272727] flex flex-col-reverse sm:flex-row gap-2.5">

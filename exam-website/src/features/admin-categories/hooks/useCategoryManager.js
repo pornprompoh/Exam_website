@@ -21,6 +21,10 @@ import {
   reorderCategoryGroups,
   updateCategoryGroupAssignment
 } from '../services/categoryGroupService'
+import {
+  extractUrlAndCleanDescription,
+  validateSourceUrlInput
+} from '../../../shared/lib/sourceLinkHelper'
 
 function matchesStatusFilter(category, filter) {
   if (filter === 'active') return Boolean(category.is_active)
@@ -37,6 +41,8 @@ export default function useCategoryManager() {
   const [name, setName] = useState('')
   const [description, setDescription] = useState('')
   const [formGroupId, setFormGroupId] = useState('')
+  const [sourceUrl, setSourceUrl] = useState('')
+  const [sourceUrlError, setSourceUrlError] = useState('')
   const [saving, setSaving] = useState(false)
 
   const [currentUserId, setCurrentUserId] = useState('')
@@ -258,6 +264,8 @@ export default function useCategoryManager() {
     setEditingCat(null)
     setName('')
     setDescription('')
+    setSourceUrl('')
+    setSourceUrlError('')
     // Default group to currently filtered group if it belongs to current user; otherwise ungrouped
     const defaultGroupId = ownerGroups.some((g) => g.id === groupFilter) ? groupFilter : ''
     setFormGroupId(defaultGroupId)
@@ -269,6 +277,8 @@ export default function useCategoryManager() {
     setName(cat.name)
     setDescription(cat.description || '')
     setFormGroupId(cat.group_id || '')
+    setSourceUrl(cat.source_url || '')
+    setSourceUrlError('')
     setIsFormOpen(true)
   }
 
@@ -277,7 +287,23 @@ export default function useCategoryManager() {
     setName('')
     setDescription('')
     setFormGroupId('')
+    setSourceUrl('')
+    setSourceUrlError('')
     setIsFormOpen(false)
+  }
+
+  const legacyDescriptionSource = useMemo(() => {
+    if (sourceUrl.trim()) return null
+    const { extractedUrl, cleanDescription } = extractUrlAndCleanDescription(description)
+    if (!extractedUrl) return null
+    return { extractedUrl, cleanDescription }
+  }, [sourceUrl, description])
+
+  const handleMigrateLegacySourceUrl = () => {
+    if (!legacyDescriptionSource) return
+    setSourceUrl(legacyDescriptionSource.extractedUrl)
+    setDescription(legacyDescriptionSource.cleanDescription)
+    setSourceUrlError('')
   }
 
   const canEditFormGroup =
@@ -288,21 +314,38 @@ export default function useCategoryManager() {
     e.preventDefault()
     if (!name.trim()) return showModal('warning', 'ข้อมูลไม่ครบ', 'กรุณากรอกชื่อหมวดหมู่วิชา')
 
+    const urlValidation = validateSourceUrlInput(sourceUrl)
+    if (!urlValidation.valid) {
+      setSourceUrlError(urlValidation.error)
+      return
+    }
+    setSourceUrlError('')
+
     setSaving(true)
     try {
-      await saveCategory({
+      const saveResult = await saveCategory({
         editingCat,
         name,
         description,
         currentUserId,
         groupId: formGroupId || null,
-        includeGroupId: canEditFormGroup
+        includeGroupId: canEditFormGroup,
+        sourceUrl: urlValidation.value,
+        includeSourceUrl: true
       })
-      showModal(
-        'success',
-        editingCat ? 'บันทึกสำเร็จ' : 'สร้างหมวดหมู่สำเร็จ',
-        editingCat ? 'แก้ไขหมวดหมู่วิชาเรียบร้อยแล้ว' : 'เพิ่มหมวดหมู่วิชาใหม่ลงในระบบเรียบร้อยแล้ว'
-      )
+      if (saveResult?.sourceUrlColumnMissing) {
+        showModal(
+          'warning',
+          'บันทึกหมวดหมู่แล้ว (ยังไม่รองรับคอลัมน์ source_url)',
+          'บันทึกชื่อและคำอธิบายเรียบร้อย แต่ฐานข้อมูลยังไม่มีคอลัมน์ source_url กรุณารันไฟล์ SQL Migration (20261220_add_category_source_url.sql) ใน Supabase SQL Editor เพื่อบันทึกลิงก์แหล่งที่มาแยกต่างหาก'
+        )
+      } else {
+        showModal(
+          'success',
+          editingCat ? 'บันทึกสำเร็จ' : 'สร้างหมวดหมู่สำเร็จ',
+          editingCat ? 'แก้ไขหมวดหมู่วิชาเรียบร้อยแล้ว' : 'เพิ่มหมวดหมู่วิชาใหม่ลงในระบบเรียบร้อยแล้ว'
+        )
+      }
       handleCloseForm()
       fetchCategories()
     } catch (err) {
@@ -559,6 +602,12 @@ export default function useCategoryManager() {
     setDescription,
     formGroupId,
     setFormGroupId,
+    sourceUrl,
+    setSourceUrl,
+    sourceUrlError,
+    setSourceUrlError,
+    legacyDescriptionSource,
+    handleMigrateLegacySourceUrl,
     canEditFormGroup,
     saving,
     bulkMoving,
