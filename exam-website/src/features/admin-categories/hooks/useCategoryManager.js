@@ -1,5 +1,6 @@
 /* eslint-disable react-hooks/exhaustive-deps */
 import { useState, useEffect, useMemo, useRef } from 'react'
+import useAsyncActionLock from '../../../shared/hooks/useAsyncActionLock'
 import {
   batchUpdateCategoryStatus,
   deleteCategoriesWithImages,
@@ -64,6 +65,7 @@ export default function useCategoryManager() {
 
   const [feedbackBanner, setFeedbackBanner] = useState(null)
   const feedbackTimerRef = useRef(null)
+  const actionLock = useAsyncActionLock()
 
   const [modalConfig, setModalConfig] = useState({
     isOpen: false,
@@ -310,118 +312,126 @@ export default function useCategoryManager() {
     !groupSchemaMissing &&
     (!editingCat || canManageCategoryGroup(editingCat, currentUserId, userRole))
 
-  async function handleSubmit(e) {
+  function handleSubmit(e) {
     e.preventDefault()
-    if (!name.trim()) return showModal('warning', 'ข้อมูลไม่ครบ', 'กรุณากรอกชื่อหมวดหมู่วิชา')
+    return actionLock.runLocked('save-category', async () => {
+      if (!name.trim()) return showModal('warning', 'ข้อมูลไม่ครบ', 'กรุณากรอกชื่อหมวดหมู่วิชา')
 
-    const urlValidation = validateSourceUrlInput(sourceUrl)
-    if (!urlValidation.valid) {
-      setSourceUrlError(urlValidation.error)
-      return
-    }
-    setSourceUrlError('')
+      const urlValidation = validateSourceUrlInput(sourceUrl)
+      if (!urlValidation.valid) {
+        setSourceUrlError(urlValidation.error)
+        return
+      }
+      setSourceUrlError('')
 
-    setSaving(true)
-    try {
-      const saveResult = await saveCategory({
-        editingCat,
-        name,
-        description,
-        currentUserId,
-        groupId: formGroupId || null,
-        includeGroupId: canEditFormGroup,
-        sourceUrl: urlValidation.value,
-        includeSourceUrl: true
-      })
-      if (saveResult?.sourceUrlColumnMissing) {
-        showModal(
-          'warning',
-          'บันทึกหมวดหมู่แล้ว (ยังไม่รองรับคอลัมน์ source_url)',
-          'บันทึกชื่อและคำอธิบายเรียบร้อย แต่ฐานข้อมูลยังไม่มีคอลัมน์ source_url กรุณารันไฟล์ SQL Migration (20261220_add_category_source_url.sql) ใน Supabase SQL Editor เพื่อบันทึกลิงก์แหล่งที่มาแยกต่างหาก'
+      setSaving(true)
+      try {
+        const saveResult = await saveCategory({
+          editingCat,
+          name,
+          description,
+          currentUserId,
+          groupId: formGroupId || null,
+          includeGroupId: canEditFormGroup,
+          sourceUrl: urlValidation.value,
+          includeSourceUrl: true
+        })
+        if (saveResult?.sourceUrlColumnMissing) {
+          showModal(
+            'warning',
+            'บันทึกหมวดหมู่แล้ว (ยังไม่รองรับคอลัมน์ source_url)',
+            'บันทึกชื่อและคำอธิบายเรียบร้อย แต่ฐานข้อมูลยังไม่มีคอลัมน์ source_url กรุณารันไฟล์ SQL Migration (20261220_add_category_source_url.sql) ใน Supabase SQL Editor เพื่อบันทึกลิงก์แหล่งที่มาแยกต่างหาก'
+          )
+        } else {
+          showModal(
+            'success',
+            editingCat ? 'บันทึกสำเร็จ' : 'สร้างหมวดหมู่สำเร็จ',
+            editingCat ? 'แก้ไขหมวดหมู่วิชาเรียบร้อยแล้ว' : 'เพิ่มหมวดหมู่วิชาใหม่ลงในระบบเรียบร้อยแล้ว'
+          )
+        }
+        handleCloseForm()
+        fetchCategories()
+      } catch (err) {
+        showModal('danger', 'บันทึกไม่สำเร็จ', 'เกิดข้อผิดพลาดในการบันทึก: ' + err.message)
+      } finally {
+        setSaving(false)
+      }
+    })
+  }
+
+  function handleToggleStatus(cat) {
+    return actionLock.runLocked(`toggle-cat:${cat.id}`, async () => {
+      const nextIsActive = !cat.is_active
+      try {
+        await updateCategoryActiveStatus(cat.id, nextIsActive)
+        const nextCategories = categories.map((item) =>
+          item.id === cat.id ? { ...item, is_active: nextIsActive } : item
         )
-      } else {
+        setCategories(nextCategories)
+
+        const remainsVisible = matchesStatusFilter({ ...cat, is_active: nextIsActive }, statusFilter)
+        if (!remainsVisible) {
+          setSelectedItems((prev) => prev.filter((id) => id !== cat.id))
+          clampPageForCategories(nextCategories)
+        }
+      } catch (err) {
+        showModal('danger', 'เกิดข้อผิดพลาด', 'อัปเดตสถานะไม่สำเร็จ: ' + err.message)
+      }
+    })
+  }
+
+  function handleBatchToggleStatus(isActive) {
+    return actionLock.runLocked('batch-status-cat', async () => {
+      if (selectedItems.length === 0) return
+      try {
+        await batchUpdateCategoryStatus(selectedItems, isActive)
+        const updatedCount = selectedItems.length
+        const nextCategories = categories.map((item) =>
+          selectedItems.includes(item.id) ? { ...item, is_active: isActive } : item
+        )
+        setCategories(nextCategories)
+
+        const willLeaveCurrentFilter =
+          (statusFilter === 'active' && !isActive) || (statusFilter === 'inactive' && isActive)
+        if (willLeaveCurrentFilter) {
+          setSelectedItems([])
+          clampPageForCategories(nextCategories)
+        }
+
         showModal(
           'success',
-          editingCat ? 'บันทึกสำเร็จ' : 'สร้างหมวดหมู่สำเร็จ',
-          editingCat ? 'แก้ไขหมวดหมู่วิชาเรียบร้อยแล้ว' : 'เพิ่มหมวดหมู่วิชาใหม่ลงในระบบเรียบร้อยแล้ว'
+          'อัปเดตสำเร็จ',
+          `ปรับสถานะเป็น "${isActive ? 'เปิดใช้งาน' : 'ซ่อนฉบับร่าง'}" จำนวน ${updatedCount} รายการเรียบร้อยแล้ว`
         )
+      } catch (err) {
+        showModal('danger', 'เกิดข้อผิดพลาด', err.message)
       }
-      handleCloseForm()
-      fetchCategories()
-    } catch (err) {
-      showModal('danger', 'บันทึกไม่สำเร็จ', 'เกิดข้อผิดพลาดในการบันทึก: ' + err.message)
-    } finally {
-      setSaving(false)
-    }
+    })
   }
 
-  async function handleToggleStatus(cat) {
-    const nextIsActive = !cat.is_active
-    try {
-      await updateCategoryActiveStatus(cat.id, nextIsActive)
-      const nextCategories = categories.map((item) =>
-        item.id === cat.id ? { ...item, is_active: nextIsActive } : item
-      )
-      setCategories(nextCategories)
+  function handleConfirmDelete() {
+    return actionLock.runLocked('delete-cat', async () => {
+      if (!deleteTarget || deleteTarget.length === 0) return
+      try {
+        await deleteCategoriesWithImages(deleteTarget)
+        const nextCategories = categories.filter((item) => !deleteTarget.includes(item.id))
+        setCategories(nextCategories)
+        setSelectedItems((prev) => prev.filter((id) => !deleteTarget.includes(id)))
+        if (editingCat && deleteTarget.includes(editingCat.id)) handleCloseForm()
 
-      const remainsVisible = matchesStatusFilter({ ...cat, is_active: nextIsActive }, statusFilter)
-      if (!remainsVisible) {
-        setSelectedItems((prev) => prev.filter((id) => id !== cat.id))
+        const deletedCount = deleteTarget.length
+        setDeleteTarget(null)
+        showModal(
+          'success',
+          'ลบหมวดหมู่สำเร็จ',
+          `ลบหมวดหมู่วิชาจำนวน ${deletedCount} หมวด ข้อสอบ และไฟล์รูปภาพทั้งหมดภายในออกเรียบร้อยแล้ว`
+        )
+
         clampPageForCategories(nextCategories)
+      } catch (err) {
+        showModal('danger', 'ลบไม่สำเร็จ', err.message)
       }
-    } catch (err) {
-      showModal('danger', 'เกิดข้อผิดพลาด', 'อัปเดตสถานะไม่สำเร็จ: ' + err.message)
-    }
-  }
-
-  async function handleBatchToggleStatus(isActive) {
-    if (selectedItems.length === 0) return
-    try {
-      await batchUpdateCategoryStatus(selectedItems, isActive)
-      const updatedCount = selectedItems.length
-      const nextCategories = categories.map((item) =>
-        selectedItems.includes(item.id) ? { ...item, is_active: isActive } : item
-      )
-      setCategories(nextCategories)
-
-      const willLeaveCurrentFilter =
-        (statusFilter === 'active' && !isActive) || (statusFilter === 'inactive' && isActive)
-      if (willLeaveCurrentFilter) {
-        setSelectedItems([])
-        clampPageForCategories(nextCategories)
-      }
-
-      showModal(
-        'success',
-        'อัปเดตสำเร็จ',
-        `ปรับสถานะเป็น "${isActive ? 'เปิดใช้งาน' : 'ซ่อนฉบับร่าง'}" จำนวน ${updatedCount} รายการเรียบร้อยแล้ว`
-      )
-    } catch (err) {
-      showModal('danger', 'เกิดข้อผิดพลาด', err.message)
-    }
-  }
-
-  async function handleConfirmDelete() {
-    if (!deleteTarget || deleteTarget.length === 0) return
-    try {
-      await deleteCategoriesWithImages(deleteTarget)
-      const nextCategories = categories.filter((item) => !deleteTarget.includes(item.id))
-      setCategories(nextCategories)
-      setSelectedItems((prev) => prev.filter((id) => !deleteTarget.includes(id)))
-      if (editingCat && deleteTarget.includes(editingCat.id)) handleCloseForm()
-
-      const deletedCount = deleteTarget.length
-      setDeleteTarget(null)
-      showModal(
-        'success',
-        'ลบหมวดหมู่สำเร็จ',
-        `ลบหมวดหมู่วิชาจำนวน ${deletedCount} หมวด ข้อสอบ และไฟล์รูปภาพทั้งหมดภายในออกเรียบร้อยแล้ว`
-      )
-
-      clampPageForCategories(nextCategories)
-    } catch (err) {
-      showModal('danger', 'ลบไม่สำเร็จ', err.message)
-    }
+    })
   }
 
   // ============================================================================
@@ -490,79 +500,85 @@ export default function useCategoryManager() {
     }
   }
 
-  async function handleQuickMoveCategory(cat, targetGroupId, explicitGroupName = '') {
-    if (!canManageCategoryGroup(cat, currentUserId, userRole)) {
-      showModal('warning', 'ไม่มีสิทธิ์เปลี่ยนกลุ่ม', 'เฉพาะเจ้าของหลักเท่านั้นที่สามารถเปลี่ยนกลุ่มของหมวดหมู่นี้ได้')
-      return
-    }
-    try {
-      await updateCategoryGroupAssignment({ categoryId: cat.id, groupId: targetGroupId })
-      const nextCategories = categories.map((item) =>
-        item.id === cat.id ? { ...item, group_id: targetGroupId || null } : item
-      )
-      setCategories(nextCategories)
-      clampPageForCategories(nextCategories)
+  function handleQuickMoveCategory(cat, targetGroupId, explicitGroupName = '') {
+    return actionLock.runLocked(`move-cat:${cat.id}`, async () => {
+      if (!canManageCategoryGroup(cat, currentUserId, userRole)) {
+        showModal('warning', 'ไม่มีสิทธิ์เปลี่ยนกลุ่ม', 'เฉพาะเจ้าของหลักเท่านั้นที่สามารถเปลี่ยนกลุ่มของหมวดหมู่นี้ได้')
+        return
+      }
+      try {
+        await updateCategoryGroupAssignment({ categoryId: cat.id, groupId: targetGroupId })
+        const nextCategories = categories.map((item) =>
+          item.id === cat.id ? { ...item, group_id: targetGroupId || null } : item
+        )
+        setCategories(nextCategories)
+        clampPageForCategories(nextCategories)
 
-      const targetLabel = targetGroupId ? explicitGroupName || groupNameMap[targetGroupId] || 'กลุ่มใหม่' : 'ยังไม่จัดกลุ่ม'
-      showFeedback(`ย้าย "${cat.name}" ไปที่ «${targetLabel}» เรียบร้อยแล้ว`)
-    } catch (err) {
-      showModal('danger', 'ย้ายกลุ่มไม่สำเร็จ', err.message)
-    }
+        const targetLabel = targetGroupId ? explicitGroupName || groupNameMap[targetGroupId] || 'กลุ่มใหม่' : 'ยังไม่จัดกลุ่ม'
+        showFeedback(`ย้าย "${cat.name}" ไปที่ «${targetLabel}» เรียบร้อยแล้ว`)
+      } catch (err) {
+        showModal('danger', 'ย้ายกลุ่มไม่สำเร็จ', err.message)
+      }
+    })
   }
 
   async function handleQuickCreateAndMoveSingle(cat, newGroupName) {
-    const created = await createCategoryGroup({
-      name: newGroupName,
-      ownerId: currentUserId,
-      existingOwnerGroups: ownerGroups
+    return actionLock.runLocked(`create-move-cat:${cat.id}`, async () => {
+      const created = await createCategoryGroup({
+        name: newGroupName,
+        ownerId: currentUserId,
+        existingOwnerGroups: ownerGroups
+      })
+      setGroups((prev) => [...prev, created])
+      await handleQuickMoveCategory(cat, created.id, created.name)
     })
-    setGroups((prev) => [...prev, created])
-    await handleQuickMoveCategory(cat, created.id, created.name)
   }
 
-  async function handleBulkMoveToGroup(targetGroupId, explicitGroupName = '') {
-    if (selectedItems.length === 0) return
+  function handleBulkMoveToGroup(targetGroupId, explicitGroupName = '') {
+    return actionLock.runLocked('bulk-move-cat', async () => {
+      if (selectedItems.length === 0) return
 
-    const selectedCategoryObjs = categories.filter((c) => selectedItems.includes(c.id))
-    const movableIds = selectedCategoryObjs
-      .filter((c) => canManageCategoryGroup(c, currentUserId, userRole))
-      .map((c) => c.id)
-    const skippedCount = selectedCategoryObjs.length - movableIds.length
+      const selectedCategoryObjs = categories.filter((c) => selectedItems.includes(c.id))
+      const movableIds = selectedCategoryObjs
+        .filter((c) => canManageCategoryGroup(c, currentUserId, userRole))
+        .map((c) => c.id)
+      const skippedCount = selectedCategoryObjs.length - movableIds.length
 
-    if (movableIds.length === 0) {
-      showModal(
-        'warning',
-        'ไม่สามารถย้ายรายการที่เลือกได้',
-        'รายการที่เลือกทั้งหมดเป็นหมวดหมู่ที่ถูกแชร์สิทธิ์มา เฉพาะเจ้าของหลักเท่านั้นที่สามารถเปลี่ยนกลุ่มจัดเก็บได้'
-      )
-      return
-    }
-
-    setBulkMoving(true)
-    try {
-      await bulkUpdateCategoriesGroup({ categoryIds: movableIds, groupId: targetGroupId })
-      const movableSet = new Set(movableIds)
-      const nextCategories = categories.map((item) =>
-        movableSet.has(item.id) ? { ...item, group_id: targetGroupId || null } : item
-      )
-      setCategories(nextCategories)
-      setSelectedItems([])
-      clampPageForCategories(nextCategories)
-
-      const targetLabel = targetGroupId ? explicitGroupName || groupNameMap[targetGroupId] || 'กลุ่มใหม่' : 'ยังไม่จัดกลุ่ม'
-      if (skippedCount > 0) {
-        showFeedback(
-          `ย้ายเข้ากลุ่ม «${targetLabel}» สำเร็จ ${movableIds.length} หมวด (ข้าม ${skippedCount} หมวดที่ถูกแชร์สิทธิ์ซึ่งคุณไม่ใช่เจ้าของหลัก)`,
-          'warning'
+      if (movableIds.length === 0) {
+        showModal(
+          'warning',
+          'ไม่สามารถย้ายรายการที่เลือกได้',
+          'รายการที่เลือกทั้งหมดเป็นหมวดหมู่ที่ถูกแชร์สิทธิ์มา เฉพาะเจ้าของหลักเท่านั้นที่สามารถเปลี่ยนกลุ่มจัดเก็บได้'
         )
-      } else {
-        showFeedback(`ย้ายหมวดหมู่ ${movableIds.length} รายการเข้ากลุ่ม «${targetLabel}» เรียบร้อยแล้ว`)
+        return
       }
-    } catch (err) {
-      showModal('danger', 'ย้ายกลุ่มไม่สำเร็จ', err.message)
-    } finally {
-      setBulkMoving(false)
-    }
+
+      setBulkMoving(true)
+      try {
+        await bulkUpdateCategoriesGroup({ categoryIds: movableIds, groupId: targetGroupId })
+        const movableSet = new Set(movableIds)
+        const nextCategories = categories.map((item) =>
+          movableSet.has(item.id) ? { ...item, group_id: targetGroupId || null } : item
+        )
+        setCategories(nextCategories)
+        setSelectedItems([])
+        clampPageForCategories(nextCategories)
+
+        const targetLabel = targetGroupId ? explicitGroupName || groupNameMap[targetGroupId] || 'กลุ่มใหม่' : 'ยังไม่จัดกลุ่ม'
+        if (skippedCount > 0) {
+          showFeedback(
+            `ย้ายเข้ากลุ่ม «${targetLabel}» สำเร็จ ${movableIds.length} หมวด (ข้าม ${skippedCount} หมวดที่ถูกแชร์สิทธิ์ซึ่งคุณไม่ใช่เจ้าของหลัก)`,
+            'warning'
+          )
+        } else {
+          showFeedback(`ย้ายหมวดหมู่ ${movableIds.length} รายการเข้ากลุ่ม «${targetLabel}» เรียบร้อยแล้ว`)
+        }
+      } catch (err) {
+        showModal('danger', 'ย้ายกลุ่มไม่สำเร็จ', err.message)
+      } finally {
+        setBulkMoving(false)
+      }
+    })
   }
 
   async function handleBulkCreateAndMove(newGroupName) {

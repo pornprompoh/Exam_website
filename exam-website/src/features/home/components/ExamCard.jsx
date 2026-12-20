@@ -1,4 +1,5 @@
 import { useMemo } from 'react'
+import { ButtonSpinner } from '../../../shared/components/SmoothFade'
 import { resolveCategorySource } from '../../../shared/lib/sourceLinkHelper'
 import SourceLinkPopover from './SourceLinkPopover'
 
@@ -26,7 +27,13 @@ function ArrowRightIcon({ className = 'w-4 h-4' }) {
  * - Hides empty description cleanly and uses whitespace instead of heavy dividers.
  * - Touch-friendly CTA button (min-h-11 on mobile) with full Light & Dark Mode contrast.
  */
-export default function ExamCard({ category, autosave = null, onStartExam }) {
+export default function ExamCard({
+  category,
+  autosave = null,
+  onStartExam,
+  isOpening = false,
+  disableActions = false
+}) {
   const questionCount = Number(category.questionCount || 0)
   const hasQuestions = questionCount > 0
   const subjectCode = category.id ? String(category.id).slice(0, 6).toUpperCase() : ''
@@ -86,11 +93,13 @@ export default function ExamCard({ category, autosave = null, onStartExam }) {
         {hasQuestions ? (
           <button
             type="button"
+            disabled={disableActions}
+            aria-busy={isOpening}
             onClick={() => onStartExam(category)}
-            className="inline-flex items-center justify-center gap-1.5 min-h-11 sm:min-h-10 px-4 bg-indigo-600 hover:bg-indigo-700 active:scale-[0.98] text-white font-semibold text-sm rounded-xl transition-all duration-300 ease-premium cursor-pointer shrink-0"
+            className="inline-flex items-center justify-center gap-1.5 min-h-11 sm:min-h-10 min-w-[138px] px-4 bg-indigo-600 hover:bg-indigo-700 disabled:opacity-60 disabled:cursor-not-allowed text-white font-semibold text-sm rounded-xl transition-colors duration-150 cursor-pointer shrink-0"
           >
             <span className="whitespace-nowrap">{isInProgress ? 'ทำข้อสอบต่อ' : 'เริ่มทำข้อสอบ'}</span>
-            <ArrowRightIcon className="w-4 h-4" />
+            {isOpening ? <ButtonSpinner className="w-4 h-4" /> : <ArrowRightIcon className="w-4 h-4" />}
           </button>
         ) : (
           <button

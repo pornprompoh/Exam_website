@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { getGeminiApiKey } from '../../../../shared/lib/geminiApiKey'
+import useAsyncActionLock from '../../../../shared/hooks/useAsyncActionLock'
 import { DEFAULT_GEMINI_MODEL, getGeminiModel } from '../../../../shared/lib/geminiModels'
 import {
   DEFAULT_FORMAT_BATCH_SIZE,
@@ -47,6 +48,7 @@ export function useQuestionFormatter({
 
   const abortRef = useRef(null)
   const scanRequestIdRef = useRef(0)
+  const actionLock = useAsyncActionLock()
 
   const { activeModel, hasApiKey } = useMemo(() => {
     let model
@@ -210,69 +212,70 @@ export function useQuestionFormatter({
     [selectedCandidates.length]
   )
 
-  const handleStartAiCheck = async () => {
-    try {
-      if (!getGeminiApiKey()) {
+  const handleStartAiCheck = () =>
+    actionLock.runLocked('formatter-ai-run', async () => {
+      try {
+        if (!getGeminiApiKey()) {
+          setShowKeyRequired(true)
+          return
+        }
+      } catch {
         setShowKeyRequired(true)
         return
       }
-    } catch {
-      setShowKeyRequired(true)
-      return
-    }
 
-    if (selectedCandidates.length === 0) return
+      if (selectedCandidates.length === 0) return
 
-    const controller = new AbortController()
-    abortRef.current = controller
-    setStep('running')
-    setRunError('')
-    setRunOutcome(null)
-    setSelectedUpdateIds([])
-    setRunProgress({
-      batchIndex: 1,
-      totalBatches: selectedBatchCount,
-      startItem: 1,
-      endItem: Math.min(DEFAULT_FORMAT_BATCH_SIZE, selectedCandidates.length),
-      totalItems: selectedCandidates.length,
-      completedItems: 0,
-      message: `Batch 1/${selectedBatchCount} · กำลังตรวจข้อ 1–${Math.min(DEFAULT_FORMAT_BATCH_SIZE, selectedCandidates.length)}`
-    })
-
-    try {
-      const outcome = await runQuestionFormatBatches({
-        candidates: selectedCandidates,
-        batchSize: DEFAULT_FORMAT_BATCH_SIZE,
-        signal: controller.signal,
-        onBatchProgress: (info) => setRunProgress(info)
+      const controller = new AbortController()
+      abortRef.current = controller
+      setStep('running')
+      setRunError('')
+      setRunOutcome(null)
+      setSelectedUpdateIds([])
+      setRunProgress({
+        batchIndex: 1,
+        totalBatches: selectedBatchCount,
+        startItem: 1,
+        endItem: Math.min(DEFAULT_FORMAT_BATCH_SIZE, selectedCandidates.length),
+        totalItems: selectedCandidates.length,
+        completedItems: 0,
+        message: `Batch 1/${selectedBatchCount} · กำลังตรวจข้อ 1–${Math.min(DEFAULT_FORMAT_BATCH_SIZE, selectedCandidates.length)}`
       })
 
-      setRunOutcome(outcome)
+      try {
+        const outcome = await runQuestionFormatBatches({
+          candidates: selectedCandidates,
+          batchSize: DEFAULT_FORMAT_BATCH_SIZE,
+          signal: controller.signal,
+          onBatchProgress: (info) => setRunProgress(info)
+        })
 
-      // Integrity Guard: auto-select ONLY items with needsChange AND valid text integrity
-      const safeIds = outcome.results
-        .filter((item) => item.needsChange && item.integrity?.isValid)
-        .map((item) => item.id)
-      setSelectedUpdateIds(safeIds)
+        setRunOutcome(outcome)
 
-      if (outcome.results.length === 0 && outcome.stoppedByRateLimit) {
-        setRunError(outcome.rateLimitMessage)
-        setStep('setup')
-      } else {
-        setStep('preview')
+        // Integrity Guard: auto-select ONLY items with needsChange AND valid text integrity
+        const safeIds = outcome.results
+          .filter((item) => item.needsChange && item.integrity?.isValid)
+          .map((item) => item.id)
+        setSelectedUpdateIds(safeIds)
+
+        if (outcome.results.length === 0 && outcome.stoppedByRateLimit) {
+          setRunError(outcome.rateLimitMessage)
+          setStep('setup')
+        } else {
+          setStep('preview')
+        }
+      } catch (err) {
+        if (err.isMissingKey) {
+          setShowKeyRequired(true)
+          setStep('setup')
+        } else {
+          setRunError(err?.message || 'เกิดข้อผิดพลาดระหว่างส่งตรวจกับ Gemini')
+          setStep('setup')
+        }
+      } finally {
+        abortRef.current = null
       }
-    } catch (err) {
-      if (err.isMissingKey) {
-        setShowKeyRequired(true)
-        setStep('setup')
-      } else {
-        setRunError(err?.message || 'เกิดข้อผิดพลาดระหว่างส่งตรวจกับ Gemini')
-        setStep('setup')
-      }
-    } finally {
-      abortRef.current = null
-    }
-  }
+    })
 
   const handleStopAiCheck = () => {
     abortRef.current?.abort()
@@ -314,58 +317,59 @@ export function useQuestionFormatter({
     })
   }
 
-  const handleConfirmSupabaseUpdate = async () => {
-    if (!runOutcome || selectedUpdateIds.length === 0) return
+  const handleConfirmSupabaseUpdate = () =>
+    actionLock.runLocked('formatter-db-update', async () => {
+      if (!runOutcome || selectedUpdateIds.length === 0) return
 
-    const selectedSet = new Set(selectedUpdateIds)
-    const updates = []
+      const selectedSet = new Set(selectedUpdateIds)
+      const updates = []
 
-    runOutcome.results.forEach((item) => {
-      if (!selectedSet.has(item.id) || !item.needsChange) return
-      const patch = {}
-      if (item.changedFields.includes('question_text') && typeof item.formatted.question_text === 'string') {
-        patch.question_text = item.formatted.question_text
-      }
-      if (item.changedFields.includes('explanation') && typeof item.formatted.explanation === 'string') {
-        patch.explanation = item.formatted.explanation
-      }
-      if (
-        item.changedFields.includes('options') &&
-        Array.isArray(item.formatted.options) &&
-        item.formatted.options.length === (item.original?.options?.length || 0)
-      ) {
-        patch.options = item.formatted.options
+      runOutcome.results.forEach((item) => {
+        if (!selectedSet.has(item.id) || !item.needsChange) return
+        const patch = {}
+        if (item.changedFields.includes('question_text') && typeof item.formatted.question_text === 'string') {
+          patch.question_text = item.formatted.question_text
+        }
+        if (item.changedFields.includes('explanation') && typeof item.formatted.explanation === 'string') {
+          patch.explanation = item.formatted.explanation
+        }
+        if (
+          item.changedFields.includes('options') &&
+          Array.isArray(item.formatted.options) &&
+          item.formatted.options.length === (item.original?.options?.length || 0)
+        ) {
+          patch.options = item.formatted.options
+        }
+
+        if (Object.keys(patch).length > 0) {
+          updates.push({ id: item.id, patch })
+        }
+      })
+
+      if (updates.length === 0) {
+        onNotify?.('warning', 'ไม่มีรายการที่สามารถอัปเดตได้', 'โปรดตรวจสอบว่าจำนวนตัวเลือกตรงกับต้นฉบับก่อนยืนยัน')
+        return
       }
 
-      if (Object.keys(patch).length > 0) {
-        updates.push({ id: item.id, patch })
+      setSaving(true)
+      setSaveProgress({ completed: 0, total: updates.length })
+      try {
+        const result = await updateFormattedQuestions(updates, {
+          onProgress: (info) => setSaveProgress(info)
+        })
+        setSaveSummary({
+          totalAttempted: updates.length,
+          succeededCount: result.succeededIds.length,
+          failedItems: result.failedItems
+        })
+        setStep('done')
+        onQuestionsChanged?.()
+      } catch (err) {
+        onNotify?.('danger', 'อัปเดตฐานข้อมูลไม่สำเร็จ', err?.message || 'เกิดข้อผิดพลาดที่ไม่ทราบสาเหตุ')
+      } finally {
+        setSaving(false)
       }
     })
-
-    if (updates.length === 0) {
-      onNotify?.('warning', 'ไม่มีรายการที่สามารถอัปเดตได้', 'โปรดตรวจสอบว่าจำนวนตัวเลือกตรงกับต้นฉบับก่อนยืนยัน')
-      return
-    }
-
-    setSaving(true)
-    setSaveProgress({ completed: 0, total: updates.length })
-    try {
-      const result = await updateFormattedQuestions(updates, {
-        onProgress: (info) => setSaveProgress(info)
-      })
-      setSaveSummary({
-        totalAttempted: updates.length,
-        succeededCount: result.succeededIds.length,
-        failedItems: result.failedItems
-      })
-      setStep('done')
-      onQuestionsChanged?.()
-    } catch (err) {
-      onNotify?.('danger', 'อัปเดตฐานข้อมูลไม่สำเร็จ', err?.message || 'เกิดข้อผิดพลาดที่ไม่ทราบสาเหตุ')
-    } finally {
-      setSaving(false)
-    }
-  }
 
   const handleBackToSetup = () => {
     setStep('setup')

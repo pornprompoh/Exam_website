@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { useModal } from '../../../shared/context/ModalContext'
+import useAsyncActionLock from '../../../shared/hooks/useAsyncActionLock'
 import AdminModalShell from '../../../shared/components/AdminModalShell'
 import { InfoCircleIcon, UploadBoltIcon } from '../../../shared/components/AdminIcons'
 import { getExamTextWhitespaceClass } from '../../../shared/lib/questionFormatHelper'
@@ -24,6 +25,7 @@ export default function BulkImportModal({
   const [showKeyRequired, setShowKeyRequired] = useState(false)
 
   const { showModal } = useModal()
+  const actionLock = useAsyncActionLock()
 
   if (!isOpen) return null
 
@@ -58,45 +60,46 @@ export default function BulkImportModal({
     setBulkStep('preview')
   }
 
-  const handleConfirmBulkSave = async (asActive = true) => {
-    if (!categoryId) {
-      return showModal({
-        type: 'warning',
-        title: 'ยังไม่ได้เลือกวิชา',
-        description: 'กรุณาเลือกหมวดหมู่วิชาสอบที่ต้องการนำเข้าก่อน'
-      })
-    }
-    setSaving(true)
+  const handleConfirmBulkSave = (asActive = true) =>
+    actionLock.runLocked('bulk-save', async () => {
+      if (!categoryId) {
+        return showModal({
+          type: 'warning',
+          title: 'ยังไม่ได้เลือกวิชา',
+          description: 'กรุณาเลือกหมวดหมู่วิชาสอบที่ต้องการนำเข้าก่อน'
+        })
+      }
+      setSaving(true)
 
-    try {
-      await insertBulkQuestions({
-        categoryId,
-        currentUserId,
-        parsedQuestions,
-        asActive
-      })
+      try {
+        await insertBulkQuestions({
+          categoryId,
+          currentUserId,
+          parsedQuestions,
+          asActive
+        })
 
-      const statusText = asActive ? 'เปิดใช้งานทันที' : 'ฉบับร่าง (ซ่อนจากผู้สอบ)'
-      showModal({
-        type: 'success',
-        title: 'นำเข้าข้อสอบสำเร็จ',
-        description: `บันทึกข้อสอบจำนวน ${parsedQuestions.length} ข้อในสถานะ "${statusText}" เรียบร้อยแล้ว`
-      })
+        const statusText = asActive ? 'เปิดใช้งานทันที' : 'ฉบับร่าง (ซ่อนจากผู้สอบ)'
+        showModal({
+          type: 'success',
+          title: 'นำเข้าข้อสอบสำเร็จ',
+          description: `บันทึกข้อสอบจำนวน ${parsedQuestions.length} ข้อในสถานะ "${statusText}" เรียบร้อยแล้ว`
+        })
 
-      setTimeout(() => {
-        handleClose()
-        if (onSuccess) onSuccess()
-      }, 1500)
-    } catch (err) {
-      showModal({
-        type: 'danger',
-        title: 'นำเข้าไม่สำเร็จ',
-        description: 'เกิดข้อผิดพลาดในการบันทึกข้อมูล: ' + err.message
-      })
-    } finally {
-      setSaving(false)
-    }
-  }
+        setTimeout(() => {
+          handleClose()
+          if (onSuccess) onSuccess()
+        }, 1500)
+      } catch (err) {
+        showModal({
+          type: 'danger',
+          title: 'นำเข้าไม่สำเร็จ',
+          description: 'เกิดข้อผิดพลาดในการบันทึกข้อมูล: ' + err.message
+        })
+      } finally {
+        setSaving(false)
+      }
+    })
 
   const handleApplyFormatChanges = (patchByIndex) => {
     setParsedQuestions((current) =>
@@ -152,8 +155,9 @@ export default function BulkImportModal({
           <button
             type="button"
             onClick={() => handleConfirmBulkSave(false)}
-            disabled={saving}
-            className="h-10 px-4 bg-white hover:bg-zinc-100 dark:bg-[#181818] dark:hover:bg-[#272727] border border-zinc-200 dark:border-[#313131] disabled:opacity-50 text-zinc-700 dark:text-zinc-200 font-semibold rounded-xl text-sm transition-all duration-300 ease-premium active:scale-[0.98] cursor-pointer"
+            disabled={saving || actionLock.isPending('bulk-save')}
+            aria-busy={saving || actionLock.isPending('bulk-save')}
+            className="h-10 px-4 bg-white hover:bg-zinc-100 dark:bg-[#181818] dark:hover:bg-[#272727] border border-zinc-200 dark:border-[#313131] disabled:opacity-50 text-zinc-700 dark:text-zinc-200 font-semibold rounded-xl text-sm transition-colors duration-150 cursor-pointer"
           >
             บันทึกเป็นฉบับร่าง
           </button>
@@ -161,8 +165,9 @@ export default function BulkImportModal({
           <button
             type="button"
             onClick={() => handleConfirmBulkSave(true)}
-            disabled={saving}
-            className="h-10 px-5 bg-indigo-600 hover:bg-indigo-700 disabled:opacity-50 text-white font-semibold rounded-xl text-sm transition-all duration-300 ease-premium active:scale-[0.98] cursor-pointer"
+            disabled={saving || actionLock.isPending('bulk-save')}
+            aria-busy={saving || actionLock.isPending('bulk-save')}
+            className="h-10 px-5 bg-indigo-600 hover:bg-indigo-700 disabled:opacity-50 text-white font-semibold rounded-xl text-sm transition-colors duration-150 cursor-pointer"
           >
             {saving ? 'กำลังบันทึก...' : `เผยแพร่ทันที (${parsedQuestions.length} ข้อ)`}
           </button>

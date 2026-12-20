@@ -1,6 +1,7 @@
-import { useEffect } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useTheme } from '../context/ThemeContext'
 import { AlertTriangleIcon, CheckCircleIcon, InfoCircleIcon } from './AdminIcons'
+import { ButtonSpinner } from './SmoothFade'
 
 export default function ConfirmModal({
   isOpen,
@@ -11,18 +12,29 @@ export default function ConfirmModal({
   confirmText = 'ยืนยัน',
   cancelText = 'ยกเลิก',
   type = 'danger',
-  theme
+  theme,
+  confirmLoading = false
 }) {
   const { isDark: contextIsDark } = useTheme()
   const isDark = theme ? theme === 'dark' : contextIsDark
+  const confirmLockRef = useRef(false)
+  const [internalBusy, setInternalBusy] = useState(false)
+
+  const isBusy = confirmLoading || internalBusy
+
+  useEffect(() => {
+    if (!isOpen) {
+      confirmLockRef.current = false
+    }
+  }, [isOpen])
 
   useEffect(() => {
     const handleKeyDown = (e) => {
-      if (e.key === 'Escape' && isOpen) onClose()
+      if (e.key === 'Escape' && isOpen && !isBusy) onClose?.()
     }
     window.addEventListener('keydown', handleKeyDown)
     return () => window.removeEventListener('keydown', handleKeyDown)
-  }, [isOpen, onClose])
+  }, [isOpen, isBusy, onClose])
 
   if (!isOpen) return null
 
@@ -66,10 +78,23 @@ export default function ConfirmModal({
 
   const config = getConfig()
 
+  const handleConfirmClick = async () => {
+    if (confirmLockRef.current || isBusy) return
+    confirmLockRef.current = true
+    setInternalBusy(true)
+    try {
+      await onConfirm?.()
+      onClose?.()
+    } finally {
+      confirmLockRef.current = false
+      setInternalBusy(false)
+    }
+  }
+
   return (
     <div className="fixed inset-0 z-90 overflow-y-auto flex items-center justify-center p-4">
       <div
-        onClick={onClose}
+        onClick={() => !isBusy && onClose?.()}
         className="fixed inset-0 bg-black/60 backdrop-blur-xs animate-fadeIn cursor-pointer"
       />
 
@@ -102,8 +127,9 @@ export default function ConfirmModal({
           {cancelText && (
             <button
               type="button"
-              onClick={onClose}
-              className={`flex-1 py-2 px-3 rounded-xl text-sm font-semibold transition-all duration-300 ease-premium active:scale-[0.98] cursor-pointer border ${
+              disabled={isBusy}
+              onClick={() => onClose?.()}
+              className={`flex-1 py-2 px-3 rounded-xl text-sm font-semibold transition-colors duration-150 disabled:opacity-45 disabled:cursor-not-allowed cursor-pointer border ${
                 isDark
                   ? 'bg-[#1F1F1F] hover:bg-[#272727] text-zinc-200 border-[#313131]'
                   : 'bg-white hover:bg-zinc-50 text-zinc-700 border-zinc-200'
@@ -115,13 +141,13 @@ export default function ConfirmModal({
 
           <button
             type="button"
-            onClick={() => {
-              onConfirm()
-              onClose()
-            }}
-            className={`flex-1 py-2 px-3 rounded-xl text-sm font-semibold transition-all duration-300 ease-premium active:scale-[0.98] cursor-pointer flex items-center justify-center gap-1.5 ${config.btnStyle}`}
+            disabled={isBusy}
+            aria-busy={isBusy}
+            onClick={handleConfirmClick}
+            className={`flex-1 py-2 px-3 rounded-xl text-sm font-semibold transition-colors duration-150 disabled:opacity-65 disabled:cursor-not-allowed cursor-pointer flex items-center justify-center gap-1.5 ${config.btnStyle}`}
           >
-            {confirmText}
+            {isBusy && <ButtonSpinner className="w-4 h-4" />}
+            <span>{confirmText}</span>
           </button>
         </div>
       </section>

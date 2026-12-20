@@ -3,6 +3,7 @@ import { useState, useEffect, useMemo, useRef } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { getGeminiApiKey } from '../../../shared/lib/geminiApiKey'
 import useCategories from '../../../shared/hooks/useCategories'
+import useAsyncActionLock from '../../../shared/hooks/useAsyncActionLock'
 import {
   ALL_GROUPS_FILTER_KEY,
   computeGroupCounts,
@@ -63,6 +64,8 @@ export function useQuestionManager() {
   const [isFormOpen, setIsFormOpen] = useState(false)
   const [showToolsMenu, setShowToolsMenu] = useState(false)
   const toolsMenuRef = useRef(null)
+  const questionsFetchSeqRef = useRef(0)
+  const actionLock = useAsyncActionLock()
 
   const [selectedIds, setSelectedIds] = useState([])
   const [questionSearch, setQuestionSearch] = useState('')
@@ -187,25 +190,27 @@ export function useQuestionManager() {
     setShowAIExtractorModal(true)
   }
 
-  const handleConfirmClearCategoryDrafts = async () => {
-    if (!selectedCat) return
-    try {
-      await clearCategoryStagingItems(selectedCat, { clearCheckpoints: true })
-      setShowClearStagingConfirm(false)
-      setStagingCount(0)
-      showModal(
-        'success',
-        'ล้าง Draft ทั้งหมดสำเร็จ',
-        'ลบข้อสอบ Draft ที่ค้างอยู่ในตาราง Staging และ Checkpoint ของหมวดหมู่นี้เรียบร้อยแล้ว'
-      )
-    } catch (error) {
-      setShowClearStagingConfirm(false)
-      showModal('danger', 'ล้าง Draft ไม่สำเร็จ', error.message)
-    }
-  }
+  const handleConfirmClearCategoryDrafts = () =>
+    actionLock.runLocked('clear-drafts', async () => {
+      if (!selectedCat) return
+      try {
+        await clearCategoryStagingItems(selectedCat, { clearCheckpoints: true })
+        setShowClearStagingConfirm(false)
+        setStagingCount(0)
+        showModal(
+          'success',
+          'ล้าง Draft ทั้งหมดสำเร็จ',
+          'ลบข้อสอบ Draft ที่ค้างอยู่ในตาราง Staging และ Checkpoint ของหมวดหมู่นี้เรียบร้อยแล้ว'
+        )
+      } catch (error) {
+        setShowClearStagingConfirm(false)
+        showModal('danger', 'ล้าง Draft ไม่สำเร็จ', error.message)
+      }
+    })
 
   async function fetchQuestions(catId, page = currentPage, order = sortOrder, role = userRole, userId = currentUserId) {
     if (!catId) return
+    const requestSeq = ++questionsFetchSeqRef.current
     setLoading(true)
     try {
       const { questions: data, totalCount: count } = await fetchCategoryQuestionsPage({
@@ -215,6 +220,7 @@ export function useQuestionManager() {
         role,
         userId
       })
+      if (questionsFetchSeqRef.current !== requestSeq) return
 
       if (data.length === 0 && page > 1) {
         const prevPage = page - 1
@@ -225,9 +231,13 @@ export function useQuestionManager() {
       setQuestions(data)
       setTotalCount(count)
     } catch (err) {
-      console.error(err)
+      if (questionsFetchSeqRef.current === requestSeq) {
+        console.error(err)
+      }
     } finally {
-      setLoading(false)
+      if (questionsFetchSeqRef.current === requestSeq) {
+        setLoading(false)
+      }
     }
   }
 
@@ -393,31 +403,33 @@ export function useQuestionManager() {
     }
   }
 
-  const handleToggleQuestionStatus = async (q) => {
-    try {
-      await toggleQuestionActiveStatus(q.id, !q.is_active)
-      setQuestions((prev) => prev.map((item) => (item.id === q.id ? { ...item, is_active: !item.is_active } : item)))
-    } catch (err) {
-      showModal('danger', 'เกิดข้อผิดพลาด', 'เปลี่ยนสถานะไม่สำเร็จ: ' + err.message)
-    }
-  }
-
-  const handleConfirmDelete = async () => {
-    if (!deleteTarget) return
-    try {
-      await deleteQuestionWithImages(deleteTarget)
-      if (editingQuestion?.id === deleteTarget.id) {
-        setEditingQuestion(null)
-        setIsFormOpen(false)
+  const handleToggleQuestionStatus = (q) =>
+    actionLock.runLocked(`toggle-q:${q.id}`, async () => {
+      try {
+        await toggleQuestionActiveStatus(q.id, !q.is_active)
+        setQuestions((prev) => prev.map((item) => (item.id === q.id ? { ...item, is_active: !item.is_active } : item)))
+      } catch (err) {
+        showModal('danger', 'เกิดข้อผิดพลาด', 'เปลี่ยนสถานะไม่สำเร็จ: ' + err.message)
       }
-      setDeleteTarget(null)
-      setSelectedIds((prev) => prev.filter((item) => item !== deleteTarget.id))
-      showModal('success', 'ลบข้อสอบสำเร็จ', 'ลบข้อสอบและไฟล์รูปภาพประกอบออกจากระบบถาวรแล้ว')
-      fetchQuestions(selectedCat, currentPage, sortOrder)
-    } catch (err) {
-      showModal('danger', 'ลบไม่สำเร็จ', err.message)
-    }
-  }
+    })
+
+  const handleConfirmDelete = () =>
+    actionLock.runLocked('delete-q', async () => {
+      if (!deleteTarget) return
+      try {
+        await deleteQuestionWithImages(deleteTarget)
+        if (editingQuestion?.id === deleteTarget.id) {
+          setEditingQuestion(null)
+          setIsFormOpen(false)
+        }
+        setDeleteTarget(null)
+        setSelectedIds((prev) => prev.filter((item) => item !== deleteTarget.id))
+        showModal('success', 'ลบข้อสอบสำเร็จ', 'ลบข้อสอบและไฟล์รูปภาพประกอบออกจากระบบถาวรแล้ว')
+        fetchQuestions(selectedCat, currentPage, sortOrder)
+      } catch (err) {
+        showModal('danger', 'ลบไม่สำเร็จ', err.message)
+      }
+    })
 
   const handleSelectItem = (id) => {
     setSelectedIds((prev) => (prev.includes(id) ? prev.filter((item) => item !== id) : [...prev, id]))
@@ -431,45 +443,48 @@ export function useQuestionManager() {
     }
   }
 
-  const handleBulkStatus = async (targetStatus) => {
-    if (selectedIds.length === 0) return
-    try {
-      await bulkUpdateQuestionStatus(selectedIds, targetStatus)
-      const statusText = targetStatus ? 'เปิดใช้งาน' : 'ซ่อนฉบับร่าง'
-      showModal('success', 'อัปเดตสำเร็จ', `ปรับสถานะข้อสอบจำนวน ${selectedIds.length} ข้อเป็น "${statusText}" เรียบร้อยแล้ว`)
-      setSelectedIds([])
-      fetchQuestions(selectedCat, currentPage, sortOrder)
-    } catch (err) {
-      showModal('danger', 'เกิดข้อผิดพลาด', 'ปรับสถานะกลุ่มไม่สำเร็จ: ' + err.message)
-    }
-  }
+  const handleBulkStatus = (targetStatus) =>
+    actionLock.runLocked('bulk-status-q', async () => {
+      if (selectedIds.length === 0) return
+      try {
+        await bulkUpdateQuestionStatus(selectedIds, targetStatus)
+        const statusText = targetStatus ? 'เปิดใช้งาน' : 'ซ่อนฉบับร่าง'
+        showModal('success', 'อัปเดตสำเร็จ', `ปรับสถานะข้อสอบจำนวน ${selectedIds.length} ข้อเป็น "${statusText}" เรียบร้อยแล้ว`)
+        setSelectedIds([])
+        fetchQuestions(selectedCat, currentPage, sortOrder)
+      } catch (err) {
+        showModal('danger', 'เกิดข้อผิดพลาด', 'ปรับสถานะกลุ่มไม่สำเร็จ: ' + err.message)
+      }
+    })
 
-  const handleBulkMove = async (newCatId) => {
-    if (selectedIds.length === 0 || !newCatId) return
-    try {
-      await bulkMoveQuestionCategory(selectedIds, newCatId)
-      const targetCat = categories.find((c) => c.id === newCatId)
-      showModal('success', 'ย้ายสำเร็จ', `ย้ายข้อสอบจำนวน ${selectedIds.length} ข้อไปยังวิชา "${targetCat?.name || ''}" เรียบร้อยแล้ว`)
-      setSelectedIds([])
-      fetchQuestions(selectedCat, currentPage, sortOrder)
-    } catch (err) {
-      showModal('danger', 'เกิดข้อผิดพลาด', 'ย้ายหมวดหมู่ไม่สำเร็จ: ' + err.message)
-    }
-  }
+  const handleBulkMove = (newCatId) =>
+    actionLock.runLocked('bulk-move-q', async () => {
+      if (selectedIds.length === 0 || !newCatId) return
+      try {
+        await bulkMoveQuestionCategory(selectedIds, newCatId)
+        const targetCat = categories.find((c) => c.id === newCatId)
+        showModal('success', 'ย้ายสำเร็จ', `ย้ายข้อสอบจำนวน ${selectedIds.length} ข้อไปยังวิชา "${targetCat?.name || ''}" เรียบร้อยแล้ว`)
+        setSelectedIds([])
+        fetchQuestions(selectedCat, currentPage, sortOrder)
+      } catch (err) {
+        showModal('danger', 'เกิดข้อผิดพลาด', 'ย้ายหมวดหมู่ไม่สำเร็จ: ' + err.message)
+      }
+    })
 
-  const handleConfirmBulkDelete = async () => {
-    if (selectedIds.length === 0) return
-    try {
-      await bulkDeleteQuestionsWithImages(selectedIds, questions)
-      setShowBulkDeleteConfirm(false)
-      showModal('success', 'ลบกลุ่มสำเร็จ', `ลบข้อสอบจำนวน ${selectedIds.length} ข้อพร้อมไฟล์รูปภาพประกอบออกจากระบบถาวรแล้ว`)
-      setSelectedIds([])
-      fetchQuestions(selectedCat, currentPage, sortOrder)
-    } catch (err) {
-      setShowBulkDeleteConfirm(false)
-      showModal('danger', 'ลบไม่สำเร็จ', err.message)
-    }
-  }
+  const handleConfirmBulkDelete = () =>
+    actionLock.runLocked('bulk-delete-q', async () => {
+      if (selectedIds.length === 0) return
+      try {
+        await bulkDeleteQuestionsWithImages(selectedIds, questions)
+        setShowBulkDeleteConfirm(false)
+        showModal('success', 'ลบกลุ่มสำเร็จ', `ลบข้อสอบจำนวน ${selectedIds.length} ข้อพร้อมไฟล์รูปภาพประกอบออกจากระบบถาวรแล้ว`)
+        setSelectedIds([])
+        fetchQuestions(selectedCat, currentPage, sortOrder)
+      } catch (err) {
+        setShowBulkDeleteConfirm(false)
+        showModal('danger', 'ลบไม่สำเร็จ', err.message)
+      }
+    })
 
   const handleOpenCreateForm = () => {
     if (!selectedCat) return showModal('warning', 'ยังไม่ได้เลือกวิชา', 'กรุณาเลือกหมวดหมู่วิชาก่อนสร้างโจทย์')

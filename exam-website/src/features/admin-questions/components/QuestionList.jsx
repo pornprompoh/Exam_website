@@ -2,6 +2,7 @@ import { useState } from 'react'
 import LoadingScreen from '../../../shared/components/LoadingScreen'
 import EmptyState from '../../../shared/components/EmptyState'
 import BatchActionBar from '../../../shared/components/BatchActionBar'
+import { SmoothLoadingBoundary } from '../../../shared/components/SmoothFade'
 import {
   CheckCircleIcon,
   EditIcon,
@@ -102,20 +103,22 @@ export default function QuestionList({
         )}
       </div>
 
-      {loading ? (
-        <LoadingScreen text="กำลังโหลดรายการข้อสอบ..." />
-      ) : questions.length === 0 ? (
-        <EmptyState
-          icon={<InboxIcon className="w-5 h-5 text-zinc-400 dark:text-zinc-500" />}
-          title="ยังไม่มีโจทย์ข้อสอบ"
-          description={
-            userRole === 'admin'
-              ? 'กดปุ่มเพิ่มข้อสอบ หรือใช้เครื่องมือ AI ด้านบนเพื่อนำเข้าโจทย์ชุดแรก'
-              : 'คุณยังไม่ได้สร้างข้อสอบในหมวดหมู่นี้ กดปุ่มเพิ่มข้อสอบด้านบนเพื่อเริ่มต้น'
-          }
-        />
-      ) : (
-        <div className="space-y-3">
+      <SmoothLoadingBoundary
+        isLoading={loading}
+        skeleton={<LoadingScreen text="กำลังโหลดรายการข้อสอบ..." />}
+      >
+        {questions.length === 0 ? (
+          <EmptyState
+            icon={<InboxIcon className="w-5 h-5 text-zinc-400 dark:text-zinc-500" />}
+            title="ยังไม่มีโจทย์ข้อสอบ"
+            description={
+              userRole === 'admin'
+                ? 'กดปุ่มเพิ่มข้อสอบ หรือใช้เครื่องมือ AI ด้านบนเพื่อนำเข้าโจทย์ชุดแรก'
+                : 'คุณยังไม่ได้สร้างข้อสอบในหมวดหมู่นี้ กดปุ่มเพิ่มข้อสอบด้านบนเพื่อเริ่มต้น'
+            }
+          />
+        ) : (
+          <div className="space-y-3">
           {questions.map((q, idx) => {
             const displayIndex =
               sortOrder === 'asc'
@@ -294,8 +297,9 @@ export default function QuestionList({
               </article>
             )
           })}
-        </div>
-      )}
+          </div>
+        )}
+      </SmoothLoadingBoundary>
 
       <BatchActionBar
         selectedCount={selectedIds.length}

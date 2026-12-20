@@ -4,6 +4,7 @@ import EmptyState from '../../../shared/components/EmptyState'
 import ConfirmModal from '../../../shared/components/ConfirmModal'
 import BatchActionBar from '../../../shared/components/BatchActionBar'
 import AdminModalShell from '../../../shared/components/AdminModalShell'
+import { SmoothLoadingBoundary } from '../../../shared/components/SmoothFade'
 import {
   AlertTriangleIcon,
   CheckCircleIcon,
@@ -398,26 +399,29 @@ export default function CategoryManagerPage() {
       </div>
 
       <section className="space-y-3">
-        {cm.loading ? (
-          <LoadingScreen text="กำลังโหลดหมวดหมู่วิชา..." />
-        ) : cm.categories.length === 0 ? (
-          <EmptyState
-            icon={<FolderIcon className="w-5 h-5 text-indigo-600 dark:text-indigo-400" />}
-            title="ยังไม่มีหมวดหมู่วิชา"
-            description="สร้างหมวดหมู่วิชาแรกเพื่อเริ่มต้นจัดเก็บข้อสอบในคลัง"
-            actionText="เพิ่มหมวดหมู่วิชาใหม่"
-            onAction={cm.handleOpenCreateForm}
-          />
-        ) : cm.filteredCategories.length === 0 ? (
-          <EmptyState
-            icon={<FolderIcon className="w-5 h-5 text-indigo-600 dark:text-indigo-400" />}
-            title={emptyFilterCopy.title}
-            description={emptyFilterCopy.description}
-            actionText={hasActiveFilter ? 'แสดงทุกกลุ่มและทุกสถานะ' : 'แสดงทั้งหมด'}
-            onAction={cm.handleResetFilters}
-          />
-        ) : (
-          cm.paginatedCategories.map((cat) => {
+        <SmoothLoadingBoundary
+          isLoading={cm.loading}
+          skeleton={<LoadingScreen text="กำลังโหลดหมวดหมู่วิชา..." />}
+        >
+          {cm.categories.length === 0 ? (
+            <EmptyState
+              icon={<FolderIcon className="w-5 h-5 text-indigo-600 dark:text-indigo-400" />}
+              title="ยังไม่มีหมวดหมู่วิชา"
+              description="สร้างหมวดหมู่วิชาแรกเพื่อเริ่มต้นจัดเก็บข้อสอบในคลัง"
+              actionText="เพิ่มหมวดหมู่วิชาใหม่"
+              onAction={cm.handleOpenCreateForm}
+            />
+          ) : cm.filteredCategories.length === 0 ? (
+            <EmptyState
+              icon={<FolderIcon className="w-5 h-5 text-indigo-600 dark:text-indigo-400" />}
+              title={emptyFilterCopy.title}
+              description={emptyFilterCopy.description}
+              actionText={hasActiveFilter ? 'แสดงทุกกลุ่มและทุกสถานะ' : 'แสดงทั้งหมด'}
+              onAction={cm.handleResetFilters}
+            />
+          ) : (
+            <div className="space-y-3">
+              {cm.paginatedCategories.map((cat) => {
             const isOwner = canManageCategoryGroup(cat, cm.currentUserId, cm.userRole)
             const isCoOwner = (cat.co_owners || []).includes(cm.currentUserId) && !isOwner
             const coOwnersCount = (cat.co_owners || []).length
@@ -534,8 +538,10 @@ export default function CategoryManagerPage() {
                 </div>
               </article>
             )
-          })
-        )}
+              })}
+            </div>
+          )}
+        </SmoothLoadingBoundary>
       </section>
 
       {cm.totalPages > 1 && (

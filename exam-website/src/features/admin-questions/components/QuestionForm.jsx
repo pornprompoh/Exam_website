@@ -1,6 +1,7 @@
 /* eslint-disable react-hooks/set-state-in-effect, react-hooks/immutability */
 import { useState, useEffect } from 'react'
 import { CloseIcon, PlusIcon } from '../../../shared/components/AdminIcons'
+import useAsyncActionLock from '../../../shared/hooks/useAsyncActionLock'
 import { looksLikeCode, normalizeNewlines } from '../../../shared/lib/questionFormatHelper'
 import { saveQuestionWithImages } from '../services/questionService'
 
@@ -23,6 +24,7 @@ export default function QuestionForm({
   const [existingImageUrl, setExistingImageUrl] = useState(null)
   const [existingExpImageUrl, setExistingExpImageUrl] = useState(null)
   const [saving, setSaving] = useState(false)
+  const submitLock = useAsyncActionLock()
 
   useEffect(() => {
     if (editingQuestion) {
@@ -74,50 +76,52 @@ export default function QuestionForm({
     else if (correctOption > indexToRemove) setCorrectOption(correctOption - 1)
   }
 
-  async function handleSubmit(e) {
+  function handleSubmit(e) {
     e.preventDefault()
-    if (!selectedCat) return showModal('warning', 'ยังไม่ได้เลือกวิชา', 'กรุณาเลือกหมวดหมู่วิชาก่อนบันทึก')
-    if (!questionText.trim()) return showModal('warning', 'ข้อมูลไม่ครบ', 'กรุณากรอกโจทย์คำถามก่อนบันทึก')
-    if (options.some((opt) => !opt.trim())) {
-      return showModal('warning', 'ข้อมูลไม่ครบ', 'กรุณากรอกตัวเลือกคำตอบให้ครบถ้วนทุกข้อ')
-    }
-
-    const normalizedQuestionText = normalizeNewlines(questionText, { preserveIndent: looksLikeCode(questionText) })
-    const normalizedOptions = options.map((opt) => normalizeNewlines(opt, { preserveIndent: looksLikeCode(opt) }))
-    const normalizedExplanation = normalizeNewlines(explanation, { preserveIndent: looksLikeCode(explanation) })
-
-    setSaving(true)
-    try {
-      await saveQuestionWithImages({
-        editingQuestion,
-        categoryId: selectedCat,
-        currentUserId,
-        questionText: normalizedQuestionText,
-        options: normalizedOptions,
-        correctOption,
-        explanation: normalizedExplanation,
-        isRandomized,
-        isActive,
-        imageFile,
-        expImageFile,
-        existingImageUrl,
-        existingExpImageUrl
-      })
-
-      if (editingQuestion) {
-        showModal('success', 'บันทึกสำเร็จ', 'อัปเดตการแก้ไขข้อสอบเรียบร้อยแล้ว')
-        onCancelEdit()
-      } else {
-        showModal('success', 'สร้างข้อสอบสำเร็จ', 'เพิ่มโจทย์ข้อสอบใหม่ลงในคลังเรียบร้อยแล้ว')
-        handleResetForm()
+    return submitLock.runLocked('save-question', async () => {
+      if (!selectedCat) return showModal('warning', 'ยังไม่ได้เลือกวิชา', 'กรุณาเลือกหมวดหมู่วิชาก่อนบันทึก')
+      if (!questionText.trim()) return showModal('warning', 'ข้อมูลไม่ครบ', 'กรุณากรอกโจทย์คำถามก่อนบันทึก')
+      if (options.some((opt) => !opt.trim())) {
+        return showModal('warning', 'ข้อมูลไม่ครบ', 'กรุณากรอกตัวเลือกคำตอบให้ครบถ้วนทุกข้อ')
       }
 
-      onSaveSuccess()
-    } catch (err) {
-      showModal('danger', 'บันทึกไม่สำเร็จ', err.message)
-    } finally {
-      setSaving(false)
-    }
+      const normalizedQuestionText = normalizeNewlines(questionText, { preserveIndent: looksLikeCode(questionText) })
+      const normalizedOptions = options.map((opt) => normalizeNewlines(opt, { preserveIndent: looksLikeCode(opt) }))
+      const normalizedExplanation = normalizeNewlines(explanation, { preserveIndent: looksLikeCode(explanation) })
+
+      setSaving(true)
+      try {
+        await saveQuestionWithImages({
+          editingQuestion,
+          categoryId: selectedCat,
+          currentUserId,
+          questionText: normalizedQuestionText,
+          options: normalizedOptions,
+          correctOption,
+          explanation: normalizedExplanation,
+          isRandomized,
+          isActive,
+          imageFile,
+          expImageFile,
+          existingImageUrl,
+          existingExpImageUrl
+        })
+
+        if (editingQuestion) {
+          showModal('success', 'บันทึกสำเร็จ', 'อัปเดตการแก้ไขข้อสอบเรียบร้อยแล้ว')
+          onCancelEdit()
+        } else {
+          showModal('success', 'สร้างข้อสอบสำเร็จ', 'เพิ่มโจทย์ข้อสอบใหม่ลงในคลังเรียบร้อยแล้ว')
+          handleResetForm()
+        }
+
+        onSaveSuccess()
+      } catch (err) {
+        showModal('danger', 'บันทึกไม่สำเร็จ', err.message)
+      } finally {
+        setSaving(false)
+      }
+    })
   }
 
   const fieldClass =
@@ -287,8 +291,9 @@ export default function QuestionForm({
         </button>
         <button
           type="submit"
-          disabled={saving || !selectedCat}
-          className="flex-1 h-10 bg-indigo-600 hover:bg-indigo-700 disabled:opacity-50 text-white font-semibold rounded-xl text-sm transition-all duration-300 ease-premium active:scale-[0.98] cursor-pointer"
+          disabled={saving || submitLock.isPending('save-question') || !selectedCat}
+          aria-busy={saving || submitLock.isPending('save-question')}
+          className="flex-1 h-10 bg-indigo-600 hover:bg-indigo-700 disabled:opacity-50 text-white font-semibold rounded-xl text-sm transition-colors duration-150 cursor-pointer"
         >
           {saving ? 'กำลังบันทึก...' : editingQuestion ? 'บันทึกการแก้ไข' : 'บันทึกข้อสอบลงคลัง'}
         </button>

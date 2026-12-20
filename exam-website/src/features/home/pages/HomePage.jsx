@@ -3,8 +3,10 @@ import { useNavigate } from 'react-router-dom'
 import { supabase } from '../../../shared/lib/supabase'
 import LoadingScreen from '../../../shared/components/LoadingScreen'
 import EmptyState from '../../../shared/components/EmptyState'
+import { SmoothLoadingBoundary } from '../../../shared/components/SmoothFade'
 import { AlertTriangleIcon, FolderIcon, SearchIcon } from '../../../shared/components/AdminIcons'
 import useCategories from '../../../shared/hooks/useCategories'
+import useAsyncActionLock from '../../../shared/hooks/useAsyncActionLock'
 import { getExamAutosaveKey, readExamAutosave } from '../../exam/utils/examAutosaveStorage'
 import {
   ALL_GROUPS_FILTER_KEY,
@@ -38,15 +40,24 @@ function LibraryIcon({ className = 'w-5 h-5' }) {
 export default function HomePage() {
   const { categories, loading, error: categoriesError } = useCategories({ includeQuestionCounts: true })
   const navigate = useNavigate()
+  const startExamLock = useAsyncActionLock()
 
   const [currentUserId, setCurrentUserId] = useState('')
   const [rawGroups, setRawGroups] = useState([])
   const [searchQuery, setSearchQuery] = useState('')
   const [selectedCategoryFilter, setSelectedCategoryFilter] = useState('ALL')
   const [selectedGroupFilter, setSelectedGroupFilter] = useState(ALL_GROUPS_FILTER_KEY)
+  const [openingCategoryId, setOpeningCategoryId] = useState('')
 
   const handleStartExam = (category) => {
-    navigate(`/exam/${category.id}`)
+    if (!category?.id) return
+    startExamLock.runLocked('navigate-exam', async () => {
+      setOpeningCategoryId(category.id)
+      navigate(`/exam/${category.id}`)
+      // Brief micro-guard keeps button disabled while router transitions
+      await new Promise((resolve) => setTimeout(resolve, 250))
+      setOpeningCategoryId('')
+    })
   }
 
   useEffect(() => {
@@ -196,45 +207,55 @@ export default function HomePage() {
 
         {/* Optional Resume Banner (only visible when an active localStorage draft exists) */}
         {!loading && latestResumeSession && (
-          <ResumeExamBanner resumeSession={latestResumeSession} onResume={handleStartExam} />
+          <ResumeExamBanner
+            resumeSession={latestResumeSession}
+            onResume={handleStartExam}
+            isOpening={openingCategoryId === latestResumeSession.category.id && startExamLock.isPending('navigate-exam')}
+            disabled={startExamLock.isPending('navigate-exam')}
+          />
         )}
 
-        {loading ? (
-          <LoadingScreen text="กำลังเปิดคลังข้อสอบและเตรียมแบบทดสอบ..." />
-        ) : categoriesError ? (
-          <div
-            role="alert"
-            className="rounded-2xl border border-rose-200 dark:border-rose-500/25 bg-rose-50 dark:bg-rose-500/10 p-5 text-sm font-medium text-rose-700 dark:text-rose-300 flex items-start gap-2.5"
-          >
-            <AlertTriangleIcon className="w-4 h-4 mt-0.5 shrink-0" />
-            <span>ไม่สามารถดึงข้อมูลหมวดหมู่ได้: {categoriesError.message}</span>
-          </div>
-        ) : filteredCategories.length === 0 ? (
-          <EmptyState
-            icon={categories.length === 0 ? <FolderIcon className="w-5 h-5" /> : <SearchIcon className="w-5 h-5" />}
-            title={categories.length === 0 ? 'ยังไม่มีชุดข้อสอบที่เปิดสอบ' : 'ไม่พบชุดข้อสอบที่ตรงกับตัวกรอง'}
-            description={
-              categories.length === 0
-                ? 'ขณะนี้ยังไม่มีหมวดหมู่วิชาใดเปิดใช้งานในระบบ กรุณาติดต่อผู้ดูแลระบบเพื่อเพิ่มแบบทดสอบ'
-                : searchQuery.trim()
-                  ? `ไม่พบชุดข้อสอบที่ตรงกับคำว่า "${searchQuery}" ลองเปลี่ยนคำค้นหาหรือล้างตัวกรอง`
-                  : 'ไม่พบชุดข้อสอบในกลุ่มหรือตัวกรองที่เลือก'
-            }
-            actionText={categories.length > 0 ? 'แสดงชุดข้อสอบทั้งหมด' : ''}
-            onAction={categories.length > 0 ? handleClearFilters : null}
-          />
-        ) : (
-          <div className={gridClassName}>
-            {filteredCategories.map((category) => (
-              <ExamCard
-                key={category.id}
-                category={category}
-                autosave={autosaveByCatId[category.id] || null}
-                onStartExam={handleStartExam}
-              />
-            ))}
-          </div>
-        )}
+        <SmoothLoadingBoundary
+          isLoading={loading}
+          skeleton={<LoadingScreen text="กำลังเปิดคลังข้อสอบและเตรียมแบบทดสอบ..." />}
+        >
+          {categoriesError ? (
+            <div
+              role="alert"
+              className="rounded-2xl border border-rose-200 dark:border-rose-500/25 bg-rose-50 dark:bg-rose-500/10 p-5 text-sm font-medium text-rose-700 dark:text-rose-300 flex items-start gap-2.5"
+            >
+              <AlertTriangleIcon className="w-4 h-4 mt-0.5 shrink-0" />
+              <span>ไม่สามารถดึงข้อมูลหมวดหมู่ได้: {categoriesError.message}</span>
+            </div>
+          ) : filteredCategories.length === 0 ? (
+            <EmptyState
+              icon={categories.length === 0 ? <FolderIcon className="w-5 h-5" /> : <SearchIcon className="w-5 h-5" />}
+              title={categories.length === 0 ? 'ยังไม่มีชุดข้อสอบที่เปิดสอบ' : 'ไม่พบชุดข้อสอบที่ตรงกับตัวกรอง'}
+              description={
+                categories.length === 0
+                  ? 'ขณะนี้ยังไม่มีหมวดหมู่วิชาใดเปิดใช้งานในระบบ กรุณาติดต่อผู้ดูแลระบบเพื่อเพิ่มแบบทดสอบ'
+                  : searchQuery.trim()
+                    ? `ไม่พบชุดข้อสอบที่ตรงกับคำว่า "${searchQuery}" ลองเปลี่ยนคำค้นหาหรือล้างตัวกรอง`
+                    : 'ไม่พบชุดข้อสอบในกลุ่มหรือตัวกรองที่เลือก'
+              }
+              actionText={categories.length > 0 ? 'แสดงชุดข้อสอบทั้งหมด' : ''}
+              onAction={categories.length > 0 ? handleClearFilters : null}
+            />
+          ) : (
+            <div className={gridClassName}>
+              {filteredCategories.map((category) => (
+                <ExamCard
+                  key={category.id}
+                  category={category}
+                  autosave={autosaveByCatId[category.id] || null}
+                  onStartExam={handleStartExam}
+                  isOpening={openingCategoryId === category.id && startExamLock.isPending('navigate-exam')}
+                  disableActions={startExamLock.isPending('navigate-exam')}
+                />
+              ))}
+            </div>
+          )}
+        </SmoothLoadingBoundary>
       </main>
   )
 }

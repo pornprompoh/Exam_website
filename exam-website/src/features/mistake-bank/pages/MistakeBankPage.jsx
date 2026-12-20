@@ -2,23 +2,30 @@ import { useState } from 'react'
 import LoadingScreen from '../../../shared/components/LoadingScreen'
 import EmptyState from '../../../shared/components/EmptyState'
 import ConfirmModal from '../../../shared/components/ConfirmModal'
+import { SmoothLoadingBoundary } from '../../../shared/components/SmoothFade'
+import useAsyncActionLock from '../../../shared/hooks/useAsyncActionLock'
 import { AlertTriangleIcon, CheckCircleIcon, FlagIcon, SearchIcon } from '../../../shared/components/AdminIcons'
 import useMistakeBank from '../hooks/useMistakeBank'
 import MistakeCard from '../components/MistakeCard'
 
 export default function MistakeBankPage() {
   const { mistakes, categories, loading, error, resolveMistake } = useMistakeBank()
+  const resolveLock = useAsyncActionLock()
   const [selectedCategory, setSelectedCategory] = useState('ALL')
   const [modalTarget, setModalTarget] = useState(null)
+  const [resolveError, setResolveError] = useState('')
 
-  async function handleConfirmResolve() {
-    if (!modalTarget) return
-    try {
-      await resolveMistake(modalTarget)
-      setModalTarget(null)
-    } catch (err) {
-      alert('ไม่สามารถอัปเดตสถานะได้: ' + err.message)
-    }
+  function handleConfirmResolve() {
+    if (!modalTarget) return Promise.resolve()
+    return resolveLock.runLocked('resolve-mistake', async () => {
+      setResolveError('')
+      try {
+        await resolveMistake(modalTarget)
+        setModalTarget(null)
+      } catch (err) {
+        setResolveError('ไม่สามารถอัปเดตสถานะได้: ' + err.message)
+      }
+    })
   }
 
   const filteredMistakes = mistakes.filter((m) => {
@@ -41,6 +48,7 @@ export default function MistakeBankPage() {
         }
         cancelText="เก็บไว้ทบทวนต่อ"
         confirmText="เข้าใจแล้ว นำออกเลย"
+        confirmLoading={resolveLock.isPending('resolve-mistake')}
         onClose={() => setModalTarget(null)}
         onConfirm={handleConfirmResolve}
       />
@@ -95,33 +103,46 @@ export default function MistakeBankPage() {
           </div>
         </div>
 
-        {loading ? (
-          <LoadingScreen text="กำลังเปิดคลังข้อผิดพลาด..." />
-        ) : error ? (
+        {resolveError && (
           <div
             role="alert"
-            className="rounded-2xl border border-rose-200 dark:border-rose-500/25 bg-rose-50 dark:bg-rose-500/10 p-5 text-sm font-medium text-rose-700 dark:text-rose-300 flex items-start gap-2.5"
+            className="rounded-2xl border border-rose-200 dark:border-rose-500/25 bg-rose-50 dark:bg-rose-500/10 p-4 text-xs sm:text-sm font-medium text-rose-700 dark:text-rose-300 flex items-start gap-2.5"
           >
             <AlertTriangleIcon className="w-4 h-4 mt-0.5 shrink-0" />
-            <span>ดึงข้อมูลคลังข้อผิดไม่สำเร็จ: {error.message}</span>
-          </div>
-        ) : filteredMistakes.length === 0 ? (
-          <EmptyState
-            icon={<CheckCircleIcon className="w-5 h-5" />}
-            title="คลังข้อผิดพลาดว่างเปล่า"
-            description="คุณยังไม่มีข้อที่ทำผิดในหมวดนี้ หรือได้ทบทวนและทำความเข้าใจครบทั้งหมดแล้ว"
-            actionText="กลับไปเลือกวิชาสอบ"
-            onAction={() => {
-              window.location.href = '/'
-            }}
-          />
-        ) : (
-          <div className="space-y-5 min-w-0">
-            {filteredMistakes.map((item, idx) => (
-              <MistakeCard key={item.id} item={item} index={idx} onRequestResolve={setModalTarget} />
-            ))}
+            <span>{resolveError}</span>
           </div>
         )}
+
+        <SmoothLoadingBoundary
+          isLoading={loading}
+          skeleton={<LoadingScreen text="กำลังเปิดคลังข้อผิดพลาด..." />}
+        >
+          {error ? (
+            <div
+              role="alert"
+              className="rounded-2xl border border-rose-200 dark:border-rose-500/25 bg-rose-50 dark:bg-rose-500/10 p-5 text-sm font-medium text-rose-700 dark:text-rose-300 flex items-start gap-2.5"
+            >
+              <AlertTriangleIcon className="w-4 h-4 mt-0.5 shrink-0" />
+              <span>ดึงข้อมูลคลังข้อผิดไม่สำเร็จ: {error.message}</span>
+            </div>
+          ) : filteredMistakes.length === 0 ? (
+            <EmptyState
+              icon={<CheckCircleIcon className="w-5 h-5" />}
+              title="คลังข้อผิดพลาดว่างเปล่า"
+              description="คุณยังไม่มีข้อที่ทำผิดในหมวดนี้ หรือได้ทบทวนและทำความเข้าใจครบทั้งหมดแล้ว"
+              actionText="กลับไปเลือกวิชาสอบ"
+              onAction={() => {
+                window.location.href = '/'
+              }}
+            />
+          ) : (
+            <div className="space-y-5 min-w-0">
+              {filteredMistakes.map((item, idx) => (
+                <MistakeCard key={item.id} item={item} index={idx} onRequestResolve={setModalTarget} />
+              ))}
+            </div>
+          )}
+        </SmoothLoadingBoundary>
       </main>
     </div>
   )

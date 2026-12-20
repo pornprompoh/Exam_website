@@ -250,6 +250,7 @@
 }
 
 .animate-fadeIn { animation: fadeIn 260ms var(--ease-premium) both; }
+.animate-opacityIn { animation: fadeIn 160ms ease-out both; }
 .animate-scaleUp { animation: scaleUp 320ms var(--ease-premium) both; }
 .animate-slideLeft { animation: slideLeft 360ms var(--ease-premium) both; }
 .animate-slideUp { animation: slideUp 320ms var(--ease-premium) both; }

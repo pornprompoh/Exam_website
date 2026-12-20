@@ -15,8 +15,17 @@ export default function ExamGuardModals({
   showPartialSubmitModal,
   onClosePartialSubmit,
   onConfirmPartialSubmit,
+  showFullSubmitModal = false,
+  onCloseFullSubmit,
+  onConfirmFullSubmit,
+  showDiscardAutosaveModal = false,
+  onCloseDiscardAutosave,
+  onConfirmDiscardAutosave,
   showTimeOutModal,
-  onCloseTimeOut
+  onCloseTimeOut,
+  noticeModal = null,
+  onCloseNotice,
+  submitting = false
 }) {
   return (
     <>
@@ -87,8 +96,40 @@ export default function ExamGuardModals({
         }
         cancelText="กลับไปทำต่อ"
         confirmText="ยืนยันส่งข้อสอบเลย"
+        confirmLoading={submitting}
         onClose={onClosePartialSubmit}
         onConfirm={onConfirmPartialSubmit}
+      />
+
+      <ConfirmModal
+        isOpen={showFullSubmitModal}
+        type="info"
+        title="ยืนยันส่งข้อสอบและตรวจคะแนน"
+        description={
+          <>
+            คุณทำข้อสอบครบทั้ง{' '}
+            <strong className="text-indigo-600 dark:text-indigo-400 font-mono tabular-nums font-semibold">
+              {questionsLength.toLocaleString()} ข้อ
+            </strong>{' '}
+            แล้ว ต้องการส่งคำตอบและดูผลคะแนนทันทีหรือไม่?
+          </>
+        }
+        cancelText="กลับไปทบทวน"
+        confirmText="ยืนยันส่งข้อสอบ"
+        confirmLoading={submitting}
+        onClose={onCloseFullSubmit}
+        onConfirm={onConfirmFullSubmit}
+      />
+
+      <ConfirmModal
+        isOpen={showDiscardAutosaveModal}
+        type="warning"
+        title="ล้างข้อสอบที่ทำค้างไว้และเริ่มใหม่?"
+        description="ความคืบหน้าและคำตอบที่บันทึกอัตโนมัติของชุดนี้จะถูกลบออกทั้งหมดและไม่สามารถกู้คืนได้"
+        cancelText="เก็บไว้ทำต่อ"
+        confirmText="ยืนยันล้างและเริ่มใหม่"
+        onClose={onCloseDiscardAutosave}
+        onConfirm={onConfirmDiscardAutosave}
       />
 
       <ConfirmModal
@@ -101,6 +142,19 @@ export default function ExamGuardModals({
         onConfirm={onCloseTimeOut}
         onClose={onCloseTimeOut}
       />
+
+      {noticeModal && (
+        <ConfirmModal
+          isOpen={Boolean(noticeModal.isOpen)}
+          type={noticeModal.type || 'warning'}
+          title={noticeModal.title}
+          description={noticeModal.description}
+          confirmText="ตกลง"
+          cancelText=""
+          onConfirm={onCloseNotice}
+          onClose={onCloseNotice}
+        />
+      )}
     </>
   )
 }

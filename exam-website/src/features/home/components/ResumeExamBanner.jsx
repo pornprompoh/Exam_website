@@ -1,3 +1,5 @@
+import { ButtonSpinner } from '../../../shared/components/SmoothFade'
+
 function PlayIcon({ className = 'w-4 h-4' }) {
   return (
     <svg
@@ -36,7 +38,12 @@ function ArrowRightIcon({ className = 'w-4 h-4' }) {
  * Compact Resume Banner displayed above the exam grid ONLY when an active
  * auto-saved exam session exists in localStorage.
  */
-export default function ResumeExamBanner({ resumeSession, onResume }) {
+export default function ResumeExamBanner({
+  resumeSession,
+  onResume,
+  isOpening = false,
+  disabled = false
+}) {
   if (!resumeSession?.category || !resumeSession?.autosave) return null
 
   const { category, autosave } = resumeSession
@@ -71,11 +78,13 @@ export default function ResumeExamBanner({ resumeSession, onResume }) {
 
       <button
         type="button"
+        disabled={disabled}
+        aria-busy={isOpening}
         onClick={() => onResume?.(category)}
-        className="min-h-10 px-4 rounded-xl bg-indigo-600 hover:bg-indigo-700 active:scale-[0.98] text-white text-xs sm:text-sm font-semibold transition-all duration-300 ease-premium cursor-pointer inline-flex items-center justify-center gap-1.5 shrink-0"
+        className="min-h-10 min-w-[124px] px-4 rounded-xl bg-indigo-600 hover:bg-indigo-700 disabled:opacity-60 disabled:cursor-not-allowed text-white text-xs sm:text-sm font-semibold transition-colors duration-150 cursor-pointer inline-flex items-center justify-center gap-1.5 shrink-0"
       >
         <span>ทำต่อทันที</span>
-        <ArrowRightIcon className="w-4 h-4" />
+        {isOpening ? <ButtonSpinner className="w-4 h-4" /> : <ArrowRightIcon className="w-4 h-4" />}
       </button>
     </section>
   )

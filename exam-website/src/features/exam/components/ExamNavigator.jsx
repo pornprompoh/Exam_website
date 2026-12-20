@@ -1,5 +1,6 @@
 import { useState, useMemo } from 'react'
 import { CheckCircleIcon } from '../../../shared/components/AdminIcons'
+import { ButtonSpinner } from '../../../shared/components/SmoothFade'
 
 const NAV_CHUNK_SIZE = 100
 
@@ -167,10 +168,11 @@ export default function ExamNavigator({
             <button
               type="button"
               disabled={saving}
+              aria-busy={saving}
               onClick={onSubmitExam}
-              className="w-full py-2.5 px-4 bg-rose-600 hover:bg-rose-700 active:scale-[0.98] disabled:opacity-50 text-white font-semibold rounded-xl text-sm transition-all duration-300 ease-premium cursor-pointer flex items-center justify-center gap-2"
+              className="w-full py-2.5 px-4 bg-rose-600 hover:bg-rose-700 disabled:opacity-55 disabled:cursor-not-allowed text-white font-semibold rounded-xl text-sm transition-colors duration-150 cursor-pointer flex items-center justify-center gap-2"
             >
-              <CheckCircleIcon className="w-4 h-4" />
+              {saving ? <ButtonSpinner className="w-4 h-4" /> : <CheckCircleIcon className="w-4 h-4" />}
               <span>{saving ? 'กำลังตรวจคะแนน...' : 'ส่งข้อสอบเลย (ดูเฉลย)'}</span>
             </button>
             <p className="text-xs text-center text-zinc-500 dark:text-zinc-400 leading-relaxed">

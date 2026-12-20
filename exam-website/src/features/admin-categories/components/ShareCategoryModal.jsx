@@ -1,6 +1,7 @@
 /* eslint-disable react-hooks/set-state-in-effect, react-hooks/immutability, react-hooks/exhaustive-deps */
 import { useState, useEffect } from 'react'
 import { CloseIcon, PlusIcon, TrashIcon, UsersIcon } from '../../../shared/components/AdminIcons'
+import useAsyncActionLock from '../../../shared/hooks/useAsyncActionLock'
 import {
   fetchCoOwnerProfiles,
   findProfileByEmail,
@@ -12,6 +13,7 @@ export default function ShareCategoryModal({ isOpen, onClose, category, currentU
   const [coOwnersList, setCoOwnersList] = useState([])
   const [loading, setLoading] = useState(false)
   const [searching, setSearching] = useState(false)
+  const shareLock = useAsyncActionLock()
 
   useEffect(() => {
     if (isOpen && category) {
@@ -47,46 +49,50 @@ export default function ShareCategoryModal({ isOpen, onClose, category, currentU
     }
   }
 
-  async function handleAddCoOwner(e) {
+  function handleAddCoOwner(e) {
     e.preventDefault()
-    if (!emailInput.trim()) return
+    return shareLock.runLocked('add-co-owner', async () => {
+      if (!emailInput.trim()) return
 
-    setSearching(true)
-    try {
-      const userFound = await findProfileByEmail(emailInput)
-      if (!userFound) {
-        return showModal('warning', 'ไม่พบผู้ใช้งาน', 'ไม่พบบัญชีผู้ใช้งานที่ใช้อีเมลนี้ในระบบ กรุณาตรวจสอบอีเมลอีกครั้ง')
-      }
-      if (userFound.id === currentUserId || userFound.id === category.created_by) {
-        return showModal('warning', 'เพิ่มไม่ได้', 'ผู้ใช้นี้เป็นเจ้าของหลักของหมวดหมู่วิชานี้อยู่แล้ว')
-      }
-      const currentCoOwners = category.co_owners || []
-      if (currentCoOwners.includes(userFound.id)) {
-        return showModal('warning', 'มีสิทธิ์อยู่แล้ว', 'ผู้ใช้งานนี้เป็นเจ้าของร่วมในวิชานี้อยู่แล้ว')
-      }
+      setSearching(true)
+      try {
+        const userFound = await findProfileByEmail(emailInput)
+        if (!userFound) {
+          return showModal('warning', 'ไม่พบผู้ใช้งาน', 'ไม่พบบัญชีผู้ใช้งานที่ใช้อีเมลนี้ในระบบ กรุณาตรวจสอบอีเมลอีกครั้ง')
+        }
+        if (userFound.id === currentUserId || userFound.id === category.created_by) {
+          return showModal('warning', 'เพิ่มไม่ได้', 'ผู้ใช้นี้เป็นเจ้าของหลักของหมวดหมู่วิชานี้อยู่แล้ว')
+        }
+        const currentCoOwners = category.co_owners || []
+        if (currentCoOwners.includes(userFound.id)) {
+          return showModal('warning', 'มีสิทธิ์อยู่แล้ว', 'ผู้ใช้งานนี้เป็นเจ้าของร่วมในวิชานี้อยู่แล้ว')
+        }
 
-      await updateCategoryCoOwners(category.id, [...currentCoOwners, userFound.id])
-      setCoOwnersList((prev) => [...prev, userFound])
-      setEmailInput('')
-      showModal('success', 'เพิ่มเจ้าของร่วมสำเร็จ', `เพิ่ม ${userFound.display_name || userFound.email} เป็นผู้ร่วมดูแลวิชานี้แล้ว`)
-      onSuccess?.()
-    } catch (err) {
-      showModal('danger', 'เกิดข้อผิดพลาด', 'ไม่สามารถเพิ่มเจ้าของร่วมได้: ' + err.message)
-    } finally {
-      setSearching(false)
-    }
+        await updateCategoryCoOwners(category.id, [...currentCoOwners, userFound.id])
+        setCoOwnersList((prev) => [...prev, userFound])
+        setEmailInput('')
+        showModal('success', 'เพิ่มเจ้าของร่วมสำเร็จ', `เพิ่ม ${userFound.display_name || userFound.email} เป็นผู้ร่วมดูแลวิชานี้แล้ว`)
+        onSuccess?.()
+      } catch (err) {
+        showModal('danger', 'เกิดข้อผิดพลาด', 'ไม่สามารถเพิ่มเจ้าของร่วมได้: ' + err.message)
+      } finally {
+        setSearching(false)
+      }
+    })
   }
 
-  async function handleRemoveCoOwner(removeUserId) {
-    try {
-      const updatedCoOwners = (category.co_owners || []).filter((id) => id !== removeUserId)
-      await updateCategoryCoOwners(category.id, updatedCoOwners)
-      setCoOwnersList((prev) => prev.filter((u) => u.id !== removeUserId))
-      showModal('success', 'ลบสิทธิ์สำเร็จ', 'นำผู้ร่วมดูแลออกจากหมวดหมู่วิชานี้แล้ว')
-      onSuccess?.()
-    } catch (err) {
-      showModal('danger', 'เกิดข้อผิดพลาด', err.message)
-    }
+  function handleRemoveCoOwner(removeUserId) {
+    return shareLock.runLocked(`remove-co-owner:${removeUserId}`, async () => {
+      try {
+        const updatedCoOwners = (category.co_owners || []).filter((id) => id !== removeUserId)
+        await updateCategoryCoOwners(category.id, updatedCoOwners)
+        setCoOwnersList((prev) => prev.filter((u) => u.id !== removeUserId))
+        showModal('success', 'ลบสิทธิ์สำเร็จ', 'นำผู้ร่วมดูแลออกจากหมวดหมู่วิชานี้แล้ว')
+        onSuccess?.()
+      } catch (err) {
+        showModal('danger', 'เกิดข้อผิดพลาด', err.message)
+      }
+    })
   }
 
   if (!isOpen || !category) return null

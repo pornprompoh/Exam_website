@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { getGeminiModelLabel } from '../../../../shared/lib/geminiModels'
+import ConfirmModal from '../../../../shared/components/ConfirmModal'
 import {
   AlertTriangleIcon,
   CheckCircleIcon,
@@ -35,6 +36,7 @@ export default function ExamPreviewTable({
 }) {
   const [editingIndex, setEditingIndex] = useState(null)
   const [draft, setDraft] = useState(null)
+  const [pendingDelete, setPendingDelete] = useState(null)
 
   const startEditing = (index, question) => {
     setEditingIndex(index)
@@ -83,11 +85,16 @@ export default function ExamPreviewTable({
       if (editingIndex === index) cancelEditing()
       return
     }
-    if (window.confirm(`ยืนยันลบข้อที่ ${index + 1} ใช่หรือไม่?`)) {
-      onRemoveQuestion(index, item)
-      if (editingIndex === index) cancelEditing()
-      else if (editingIndex !== null && editingIndex > index) setEditingIndex(editingIndex - 1)
-    }
+    setPendingDelete({ index, item })
+  }
+
+  const executePendingDelete = () => {
+    if (!pendingDelete) return
+    const { index, item } = pendingDelete
+    onRemoveQuestion(index, item)
+    if (editingIndex === index) cancelEditing()
+    else if (editingIndex !== null && editingIndex > index) setEditingIndex(editingIndex - 1)
+    setPendingDelete(null)
   }
 
   const renderAnswerStatusBadge = (item) => {
@@ -396,6 +403,16 @@ export default function ExamPreviewTable({
           </article>
         )
       })}
+      <ConfirmModal
+        isOpen={!!pendingDelete}
+        type="danger"
+        title={`ยืนยันลบข้อที่ ${(pendingDelete?.index ?? 0) + 1} ใช่หรือไม่?`}
+        description="ข้อสอบข้อนี้จะถูกนำออกจากรายการพรีวิวทันที"
+        confirmText="ลบข้อนี้"
+        cancelText="ยกเลิก"
+        onClose={() => setPendingDelete(null)}
+        onConfirm={executePendingDelete}
+      />
     </div>
   )
 }

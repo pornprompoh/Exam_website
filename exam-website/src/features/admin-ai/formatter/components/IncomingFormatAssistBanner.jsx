@@ -1,5 +1,6 @@
 import { useMemo, useRef, useState } from 'react'
 import { getGeminiApiKey } from '../../../../shared/lib/geminiApiKey'
+import useAsyncActionLock from '../../../../shared/hooks/useAsyncActionLock'
 import {
   AlertTriangleIcon,
   CheckCircleIcon,
@@ -29,62 +30,64 @@ export default function IncomingFormatAssistBanner({
   const [runResult, setRunResult] = useState(null)
   const [selectedIds, setSelectedIds] = useState([])
   const abortRef = useRef(null)
+  const formatLock = useAsyncActionLock()
 
   const prefilter = useMemo(
     () => detectFormatCandidates(questions, { scope: 'all', batchSize: DEFAULT_FORMAT_BATCH_SIZE }),
     [questions]
   )
 
-  const handleRunFormatCheck = async () => {
-    try {
-      if (!getGeminiApiKey()) {
+  const handleRunFormatCheck = () =>
+    formatLock.runLocked('incoming-format', async () => {
+      try {
+        if (!getGeminiApiKey()) {
+          onRequireApiKey?.()
+          return
+        }
+      } catch {
         onRequireApiKey?.()
         return
       }
-    } catch {
-      onRequireApiKey?.()
-      return
-    }
 
-    if (prefilter.candidates.length === 0) return
+      if (prefilter.candidates.length === 0) return
 
-    const controller = new AbortController()
-    abortRef.current = controller
-    setIsRunning(true)
-    setErrorMsg('')
-    setRunResult(null)
-    setSelectedIds([])
-    setProgress({
-      batchIndex: 1,
-      totalBatches: prefilter.stats.estimatedBatches,
-      message: `Batch 1/${prefilter.stats.estimatedBatches} · กำลังเตรียมข้อมูล...`
-    })
-
-    try {
-      const outcome = await runQuestionFormatBatches({
-        candidates: prefilter.candidates,
-        batchSize: DEFAULT_FORMAT_BATCH_SIZE,
-        signal: controller.signal,
-        onBatchProgress: (info) => setProgress(info)
+      const controller = new AbortController()
+      abortRef.current = controller
+      setIsRunning(true)
+      setErrorMsg('')
+      setRunResult(null)
+      setSelectedIds([])
+      setProgress({
+        batchIndex: 1,
+        totalBatches: prefilter.stats.estimatedBatches,
+        message: `Batch 1/${prefilter.stats.estimatedBatches} · กำลังเตรียมข้อมูล...`
       })
 
-      setRunResult(outcome)
-      // Auto-select ONLY items that need change AND pass Integrity Guard
-      const safeIds = outcome.results
-        .filter((item) => item.needsChange && item.integrity?.isValid)
-        .map((item) => item.id)
-      setSelectedIds(safeIds)
-    } catch (err) {
-      if (err.isMissingKey) {
-        onRequireApiKey?.()
-      } else {
-        setErrorMsg(err?.message || 'ไม่สามารถตรวจจัดบรรทัดด้วย AI ได้')
+      try {
+        const outcome = await runQuestionFormatBatches({
+          candidates: prefilter.candidates,
+          batchSize: DEFAULT_FORMAT_BATCH_SIZE,
+          signal: controller.signal,
+          onBatchProgress: (info) => setProgress(info)
+        })
+
+        setRunResult(outcome)
+        // Auto-select ONLY items that need change AND pass Integrity Guard
+        const safeIds = outcome.results
+          .filter((item) => item.needsChange && item.integrity?.isValid)
+          .map((item) => item.id)
+        setSelectedIds(safeIds)
+      } catch (err) {
+        if (err.isMissingKey) {
+          onRequireApiKey?.()
+        } else {
+          setErrorMsg(err?.message || 'ไม่สามารถตรวจจัดบรรทัดด้วย AI ได้')
+        }
+      } finally {
+        setIsRunning(false)
+        abortRef.current = null
       }
-    } finally {
-      setIsRunning(false)
-      abortRef.current = null
-    }
-  }
+    })
 
   const handleAbort = () => {
     abortRef.current?.abort()

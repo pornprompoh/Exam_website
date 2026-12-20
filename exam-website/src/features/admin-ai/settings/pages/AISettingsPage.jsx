@@ -7,6 +7,8 @@ import {
   saveGeminiModel
 } from '../../../../shared/lib/geminiModels'
 import { EyeIcon, EyeOffIcon, KeyIcon } from '../../../../shared/components/AdminIcons'
+import ConfirmModal from '../../../../shared/components/ConfirmModal'
+import useAsyncActionLock from '../../../../shared/hooks/useAsyncActionLock'
 
 function maskApiKey(apiKey) {
   if (!apiKey) return ''
@@ -30,35 +32,41 @@ export default function AISettingsPage() {
   const [showKey, setShowKey] = useState(false)
   const [error, setError] = useState(initialState.error)
   const [notice, setNotice] = useState('')
+  const [showClearConfirm, setShowClearConfirm] = useState(false)
+  const actionLock = useAsyncActionLock()
 
   const handleSave = (event) => {
     event.preventDefault()
-    setError('')
-    setNotice('')
-    try {
-      saveGeminiApiKey(draftKey)
-      setSavedKey(getGeminiApiKey())
-      setDraftKey('')
-      setIsEditing(false)
-      setNotice('บันทึก Gemini API Key บนเบราว์เซอร์นี้แล้ว')
-    } catch (saveError) {
-      setError(saveError.message)
-    }
+    return actionLock.runLocked('save-key', async () => {
+      setError('')
+      setNotice('')
+      try {
+        saveGeminiApiKey(draftKey)
+        setSavedKey(getGeminiApiKey())
+        setDraftKey('')
+        setIsEditing(false)
+        setNotice('บันทึก Gemini API Key บนเบราว์เซอร์นี้แล้ว')
+      } catch (saveError) {
+        setError(saveError.message)
+      }
+    })
   }
 
-  const handleClear = () => {
-    setError('')
-    setNotice('')
-    try {
-      clearGeminiApiKey()
-      setSavedKey('')
-      setDraftKey('')
-      setIsEditing(true)
-      setNotice('ลบ Gemini API Key ออกจากเบราว์เซอร์นี้แล้ว')
-    } catch (clearError) {
-      setError(clearError.message)
-    }
-  }
+  const handleConfirmClear = () =>
+    actionLock.runLocked('clear-key', async () => {
+      setError('')
+      setNotice('')
+      try {
+        clearGeminiApiKey()
+        setSavedKey('')
+        setDraftKey('')
+        setIsEditing(true)
+        setShowClearConfirm(false)
+        setNotice('ลบ Gemini API Key ออกจากเบราว์เซอร์นี้แล้ว')
+      } catch (clearError) {
+        setError(clearError.message)
+      }
+    })
 
   const handleModelChange = (event) => {
     const model = event.target.value
@@ -118,8 +126,9 @@ export default function AISettingsPage() {
               </button>
               <button
                 type="button"
-                onClick={handleClear}
-                className="h-9 rounded-xl border border-rose-200 dark:border-rose-500/30 bg-rose-50 hover:bg-rose-100 dark:bg-rose-500/10 dark:hover:bg-rose-500/20 px-3.5 text-xs font-semibold text-rose-700 dark:text-rose-300 transition-all duration-300 ease-premium active:scale-[0.98] cursor-pointer"
+                disabled={actionLock.isPending('clear-key')}
+                onClick={() => setShowClearConfirm(true)}
+                className="h-9 rounded-xl border border-rose-200 dark:border-rose-500/30 bg-rose-50 hover:bg-rose-100 dark:bg-rose-500/10 dark:hover:bg-rose-500/20 disabled:opacity-50 px-3.5 text-xs font-semibold text-rose-700 dark:text-rose-300 transition-colors duration-150 cursor-pointer"
               >
                 ลบคีย์
               </button>
@@ -232,6 +241,18 @@ export default function AISettingsPage() {
           </a>
         </div>
       </div>
+
+      <ConfirmModal
+        isOpen={showClearConfirm}
+        type="danger"
+        title="ยืนยันลบ Gemini API Key ออกจากเบราว์เซอร์?"
+        description="คุณจะต้องกรอก API Key ใหม่อีกครั้งก่อนใช้งานฟีเจอร์ AI สร้างข้อสอบ, ดึงข้อสอบ, ตรวจเฉลย หรือจัดบรรทัด"
+        confirmText="ยืนยันลบคีย์"
+        cancelText="ยกเลิก"
+        confirmLoading={actionLock.isPending('clear-key')}
+        onClose={() => setShowClearConfirm(false)}
+        onConfirm={handleConfirmClear}
+      />
     </section>
   )
 }

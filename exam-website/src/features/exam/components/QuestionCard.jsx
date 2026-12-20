@@ -1,4 +1,5 @@
 import { CheckCircleIcon, CloseIcon, InfoCircleIcon } from '../../../shared/components/AdminIcons'
+import { ButtonSpinner } from '../../../shared/components/SmoothFade'
 import { getExamTextWhitespaceClass } from '../../../shared/lib/questionFormatHelper'
 
 function ArrowLeftIcon({ className = 'w-4 h-4' }) {
@@ -190,10 +191,11 @@ export default function QuestionCard({
                 type="button"
                 onClick={onSubmit}
                 disabled={saving}
-                className="w-full sm:w-auto py-2.5 px-6 bg-indigo-600 hover:bg-indigo-700 active:scale-[0.98] disabled:opacity-50 text-white font-semibold rounded-xl text-sm transition-all duration-300 ease-premium cursor-pointer inline-flex items-center justify-center gap-2 shrink-0 order-first sm:order-none"
+                aria-busy={saving}
+                className="w-full sm:w-auto py-2.5 px-6 bg-indigo-600 hover:bg-indigo-700 disabled:opacity-55 disabled:cursor-not-allowed text-white font-semibold rounded-xl text-sm transition-colors duration-150 cursor-pointer inline-flex items-center justify-center gap-2 shrink-0 order-first sm:order-none"
               >
-                <CheckCircleIcon className="w-4 h-4" />
-                <span>{isAllAnswered ? 'ส่งข้อสอบและตรวจคะแนน' : 'ส่งข้อสอบเลย (ดูเฉลย)'}</span>
+                {saving ? <ButtonSpinner className="w-4 h-4" /> : <CheckCircleIcon className="w-4 h-4" />}
+                <span>{saving ? 'กำลังตรวจคะแนน...' : isAllAnswered ? 'ส่งข้อสอบและตรวจคะแนน' : 'ส่งข้อสอบเลย (ดูเฉลย)'}</span>
               </button>
             )
           )}

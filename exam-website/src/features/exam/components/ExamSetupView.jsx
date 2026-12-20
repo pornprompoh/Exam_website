@@ -1,6 +1,7 @@
 import { Link } from 'react-router-dom'
 import Navbar from '../../../shared/components/Navbar'
 import { EditIcon, SettingsIcon } from '../../../shared/components/AdminIcons'
+import { ButtonSpinner } from '../../../shared/components/SmoothFade'
 import { formatExamTime } from '../utils/examShuffleUtils'
 
 function ArrowLeftIcon({ className = 'w-4 h-4' }) {
@@ -84,7 +85,8 @@ export default function ExamSetupView({
   onCustomTimeChange,
   onResumeAutosave,
   onDiscardAutosave,
-  onStartExam
+  onStartExam,
+  isStarting = false
 }) {
   const maxQ = totalBankCount
   const countOptions = [10, 20, 30, maxQ].filter((val, idx, self) => val <= maxQ && self.indexOf(val) === idx)
@@ -168,16 +170,19 @@ export default function ExamSetupView({
             <div className="flex flex-col sm:flex-row gap-2.5">
               <button
                 type="button"
+                disabled={isStarting}
+                aria-busy={isStarting}
                 onClick={onResumeAutosave}
-                className="flex-1 py-2.5 px-4 rounded-xl bg-indigo-600 hover:bg-indigo-700 active:scale-[0.98] text-white font-semibold text-sm cursor-pointer transition-all duration-300 ease-premium inline-flex items-center justify-center gap-2"
+                className="flex-1 py-2.5 px-4 rounded-xl bg-indigo-600 hover:bg-indigo-700 disabled:opacity-60 disabled:cursor-not-allowed text-white font-semibold text-sm cursor-pointer transition-colors duration-150 inline-flex items-center justify-center gap-2"
               >
-                <PlayIcon className="w-4 h-4" />
+                {isStarting ? <ButtonSpinner className="w-4 h-4" /> : <PlayIcon className="w-4 h-4" />}
                 <span>ทำต่อจากเดิม (ข้อที่ {((pendingAutosave.currentIndex || 0) + 1).toLocaleString()})</span>
               </button>
               <button
                 type="button"
+                disabled={isStarting}
                 onClick={onDiscardAutosave}
-                className="sm:w-auto py-2.5 px-4 rounded-xl bg-white dark:bg-[#1F1F1F] hover:bg-amber-100/70 dark:hover:bg-[#272727] active:scale-[0.98] border border-amber-300 dark:border-amber-500/30 text-amber-900 dark:text-amber-200 font-semibold text-sm cursor-pointer transition-all duration-300 ease-premium inline-flex items-center justify-center gap-2"
+                className="sm:w-auto py-2.5 px-4 rounded-xl bg-white dark:bg-[#1F1F1F] hover:bg-amber-100/70 dark:hover:bg-[#272727] disabled:opacity-50 disabled:cursor-not-allowed border border-amber-300 dark:border-amber-500/30 text-amber-900 dark:text-amber-200 font-semibold text-sm cursor-pointer transition-colors duration-150 inline-flex items-center justify-center gap-2"
               >
                 <RefreshIcon className="w-4 h-4" />
                 <span>เริ่มทำใหม่</span>
@@ -328,11 +333,22 @@ export default function ExamSetupView({
 
           <button
             type="button"
+            disabled={isStarting}
+            aria-busy={isStarting}
             onClick={onStartExam}
-            className="w-full py-3.5 bg-indigo-600 hover:bg-indigo-700 active:scale-[0.98] text-white font-semibold rounded-xl text-sm sm:text-base transition-all duration-300 ease-premium cursor-pointer flex items-center justify-center gap-2"
+            className="w-full py-3.5 bg-indigo-600 hover:bg-indigo-700 disabled:opacity-65 disabled:cursor-not-allowed text-white font-semibold rounded-xl text-sm sm:text-base transition-colors duration-150 cursor-pointer flex items-center justify-center gap-2"
           >
-            <span>เริ่มทำข้อสอบ</span>
-            <ArrowRightIcon className="w-4 h-4" />
+            {isStarting ? (
+              <>
+                <ButtonSpinner className="w-4 h-4" />
+                <span>กำลังเตรียมข้อสอบ...</span>
+              </>
+            ) : (
+              <>
+                <span>เริ่มทำข้อสอบ</span>
+                <ArrowRightIcon className="w-4 h-4" />
+              </>
+            )}
           </button>
         </section>
       </main>
