@@ -8,6 +8,8 @@ import AIExamGeneratorModal from '../../admin-ai/generator/components/AIExamGene
 import AIExamExtractorModal from '../../admin-ai/extractor/components/AIExamExtractorModal'
 import AIExamAuditorModal from '../../admin-ai/auditor/components/AIExamAuditorModal'
 import AIQuestionFormatterModal from '../../admin-ai/formatter/components/AIQuestionFormatterModal'
+import CategoryGroupFilterBar from '../../admin-categories/components/CategoryGroupFilterBar'
+import { ALL_GROUPS_FILTER_KEY } from '../../admin-categories/services/categoryGroupService'
 import { QUESTIONS_PER_PAGE } from '../services/questionService'
 import { useQuestionManager } from '../hooks/useQuestionManager'
 import QuestionFilterBar from '../components/QuestionFilterBar'
@@ -187,18 +189,35 @@ export default function QuestionManagerPage() {
         />
       </AdminModalShell>
 
-      <div className="bg-white dark:bg-[#181818] p-4 rounded-2xl border border-zinc-200 dark:border-[#272727]">
+      <div className="bg-white dark:bg-[#181818] p-4 rounded-2xl border border-zinc-200 dark:border-[#272727] space-y-3">
+        {qm.categories.length > 0 && !qm.groupSchemaMissing && (
+          <div className="pb-3 border-b border-zinc-100 dark:border-[#272727]">
+            <CategoryGroupFilterBar
+              groups={qm.visibleGroups}
+              activeGroup={qm.selectedGroupFilter}
+              groupCounts={qm.groupCounts}
+              onSelectGroup={qm.handleGroupFilterChange}
+              ariaLabel="กรองหมวดหมู่ตามกลุ่มในคลังข้อสอบ"
+            />
+          </div>
+        )}
+
         <QuestionFilterBar
-          categories={qm.categories}
+          categories={qm.filteredCategories}
           selectedCategory={qm.selectedCat}
           onCategoryChange={qm.handleCategoryChange}
           searchValue={qm.questionSearch}
           onSearchChange={qm.setQuestionSearch}
+          emptyCategoryText={
+            qm.categories.length > 0
+              ? 'ไม่มีหมวดหมู่วิชาในกลุ่มที่เลือก'
+              : 'ยังไม่มีหมวดหมู่วิชาของตนเอง'
+          }
         >
           <QuestionToolsMenu
             toolsMenuRef={qm.toolsMenuRef}
             showToolsMenu={qm.showToolsMenu}
-            disabled={qm.categories.length === 0}
+            disabled={qm.categories.length === 0 || !qm.selectedCat}
             alertBadgeCount={qm.alertBadgeCount}
             hasDrafts={qm.hasDrafts}
             stagingCount={qm.stagingCount}
@@ -218,7 +237,7 @@ export default function QuestionManagerPage() {
           <button
             type="button"
             onClick={qm.handleOpenCreateForm}
-            disabled={qm.categories.length === 0}
+            disabled={qm.categories.length === 0 || !qm.selectedCat}
             className="h-10 px-4 bg-indigo-600 hover:bg-indigo-700 disabled:opacity-40 text-white rounded-xl text-sm font-semibold transition-all duration-300 ease-premium active:scale-[0.98] cursor-pointer inline-flex items-center gap-1.5 shrink-0"
           >
             <PlusIcon className="w-4 h-4" />
@@ -244,6 +263,14 @@ export default function QuestionManagerPage() {
           description="กรุณาสร้างหมวดหมู่วิชาในหน้าจัดการหมวดหมู่ก่อนเริ่มเพิ่มข้อสอบ"
           actionText="ไปหน้าจัดการหมวดหมู่"
           onAction={() => qm.navigate('/admin/categories')}
+        />
+      ) : qm.filteredCategories.length === 0 ? (
+        <EmptyState
+          icon={<FolderIcon className="w-5 h-5 text-indigo-600 dark:text-indigo-400" />}
+          title="ไม่มีหมวดหมู่วิชาที่เปิดใช้งานในกลุ่มนี้"
+          description="ลองเลือกกลุ่มอื่นด้านบน หรือกลับไปดูทุกกลุ่มเพื่อเลือกหมวดข้อสอบ"
+          actionText="แสดงทุกกลุ่ม"
+          onAction={() => qm.handleGroupFilterChange(ALL_GROUPS_FILTER_KEY)}
         />
       ) : (
         <div className="w-full space-y-5">

@@ -1,8 +1,14 @@
 /* eslint-disable react-hooks/exhaustive-deps */
-import { useState, useEffect, useRef } from 'react'
+import { useState, useEffect, useMemo, useRef } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { getGeminiApiKey } from '../../../shared/lib/geminiApiKey'
 import useCategories from '../../../shared/hooks/useCategories'
+import {
+  ALL_GROUPS_FILTER_KEY,
+  computeGroupCounts,
+  fetchCategoryGroups,
+  matchesGroupFilter
+} from '../../admin-categories/services/categoryGroupService'
 import { clearCategoryStagingItems, fetchCategoryStagingCount } from '../../admin-ai/extractor/services/stagingQuestionService'
 import { fetchFlaggedBadgeCounts } from '../../admin-ai/auditor/services/auditorDbService'
 import {
@@ -25,6 +31,9 @@ export function useQuestionManager() {
   })
 
   const [questions, setQuestions] = useState([])
+  const [categoryGroups, setCategoryGroups] = useState([])
+  const [groupSchemaMissing, setGroupSchemaMissing] = useState(false)
+  const [selectedGroupFilter, setSelectedGroupFilter] = useState(ALL_GROUPS_FILTER_KEY)
   const [selectedCat, setSelectedCat] = useState('')
   const [loading, setLoading] = useState(true)
 
@@ -229,9 +238,14 @@ export function useQuestionManager() {
         setCurrentUserId(sessionInfo.userId)
         setUserRole(sessionInfo.role)
         try {
-          const validCats = await refetchCategories({
-            createdBy: sessionInfo.role === 'admin' ? null : sessionInfo.userId
-          })
+          const [validCats, groupOutcome] = await Promise.all([
+            refetchCategories({
+              createdBy: sessionInfo.role === 'admin' ? null : sessionInfo.userId
+            }),
+            fetchCategoryGroups().catch(() => ({ groups: [], schemaMissing: true }))
+          ])
+          setCategoryGroups(groupOutcome.groups || [])
+          setGroupSchemaMissing(Boolean(groupOutcome.schemaMissing))
           if (validCats.length > 0) {
             setSelectedCat(validCats[0].id)
             setCurrentPage(1)
@@ -262,6 +276,32 @@ export function useQuestionManager() {
     }
   }, [questions, highlightedNum])
 
+  const visibleGroups = useMemo(() => {
+    const referencedGroupIds = new Set(categories.map((c) => c.group_id).filter(Boolean))
+    const owned = categoryGroups
+      .filter((g) => g.owner_id === currentUserId)
+      .sort((a, b) => (a.sort_order - b.sort_order) || String(a.created_at || '').localeCompare(String(b.created_at || '')))
+    const shared = categoryGroups
+      .filter((g) => g.owner_id !== currentUserId && referencedGroupIds.has(g.id))
+      .sort((a, b) => (a.sort_order - b.sort_order) || a.name.localeCompare(b.name, 'th'))
+    return [...owned, ...shared]
+  }, [categoryGroups, categories, currentUserId])
+
+  const knownVisibleGroupIds = useMemo(
+    () => new Set(visibleGroups.map((g) => g.id)),
+    [visibleGroups]
+  )
+
+  const groupCounts = useMemo(
+    () => computeGroupCounts(categories, visibleGroups),
+    [categories, visibleGroups]
+  )
+
+  const filteredCategories = useMemo(
+    () => categories.filter((c) => matchesGroupFilter(c, selectedGroupFilter, knownVisibleGroupIds)),
+    [categories, selectedGroupFilter, knownVisibleGroupIds]
+  )
+
   const handleCategoryChange = (newCatId) => {
     setSelectedCat(newCatId)
     setCurrentPage(1)
@@ -274,6 +314,32 @@ export function useQuestionManager() {
     fetchQuestions(newCatId, 1, sortOrder)
     refreshStagingCount(newCatId, userRole)
     refreshFlaggedCounts(newCatId)
+  }
+
+  const handleGroupFilterChange = (nextGroup) => {
+    if (nextGroup === selectedGroupFilter) return
+    setSelectedGroupFilter(nextGroup)
+    const nextVisibleCats = categories.filter((c) =>
+      matchesGroupFilter(c, nextGroup, knownVisibleGroupIds)
+    )
+
+    if (selectedCat && nextVisibleCats.some((c) => c.id === selectedCat)) {
+      return
+    }
+
+    if (nextVisibleCats.length > 0) {
+      handleCategoryChange(nextVisibleCats[0].id)
+    } else {
+      setSelectedCat('')
+      setQuestions([])
+      setTotalCount(0)
+      setCurrentPage(1)
+      setSelectedIds([])
+      setEditingQuestion(null)
+      setIsFormOpen(false)
+      setStagingCount(0)
+      setLoading(false)
+    }
   }
 
   const handleToggleSortOrder = () => {
@@ -432,6 +498,11 @@ export function useQuestionManager() {
   return {
     navigate,
     categories,
+    filteredCategories,
+    visibleGroups,
+    groupSchemaMissing,
+    selectedGroupFilter,
+    groupCounts,
     questions,
     selectedCat,
     loading,
@@ -497,6 +568,7 @@ export function useQuestionManager() {
     handleOpenAIExtractor,
     handleConfirmClearCategoryDrafts,
     handleCategoryChange,
+    handleGroupFilterChange,
     handleToggleSortOrder,
     handlePageChange,
     handlePageJumpSubmit,

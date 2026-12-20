@@ -1,9 +1,13 @@
+import { useRef, useState } from 'react'
 import LoadingScreen from '../../../shared/components/LoadingScreen'
 import EmptyState from '../../../shared/components/EmptyState'
 import ConfirmModal from '../../../shared/components/ConfirmModal'
 import BatchActionBar from '../../../shared/components/BatchActionBar'
 import AdminModalShell from '../../../shared/components/AdminModalShell'
 import {
+  AlertTriangleIcon,
+  CheckCircleIcon,
+  CloseIcon,
   EditIcon,
   FolderIcon,
   PlusIcon,
@@ -11,7 +15,16 @@ import {
   TrashIcon,
   UsersIcon
 } from '../../../shared/components/AdminIcons'
+import {
+  ALL_GROUPS_FILTER_KEY,
+  UNGROUPED_FILTER_KEY,
+  canManageCategoryGroup
+} from '../services/categoryGroupService'
 import ShareCategoryModal from '../components/ShareCategoryModal'
+import CategoryGroupFilterBar from '../components/CategoryGroupFilterBar'
+import CategoryGroupBadge from '../components/CategoryGroupBadge'
+import GroupSelectPopover from '../components/GroupSelectPopover'
+import CategoryGroupManagerDrawer from '../components/CategoryGroupManagerDrawer'
 import useCategoryManager from '../hooks/useCategoryManager'
 
 const STATUS_FILTER_OPTIONS = [
@@ -22,9 +35,32 @@ const STATUS_FILTER_OPTIONS = [
 
 export default function CategoryManagerPage() {
   const cm = useCategoryManager()
+  const [bulkMoveOpen, setBulkMoveOpen] = useState(false)
+  const bulkMoveAnchorRef = useRef(null)
 
-  const emptyFilterCopy =
-    cm.statusFilter === 'active'
+  const hasActiveFilter = cm.statusFilter !== 'all' || cm.groupFilter !== ALL_GROUPS_FILTER_KEY
+
+  const emptyFilterCopy = (() => {
+    if (cm.groupFilter === UNGROUPED_FILTER_KEY) {
+      return {
+        title: 'ไม่มีหมวดหมู่ใน «ยังไม่จัดกลุ่ม»',
+        description:
+          cm.statusFilter === 'all'
+            ? 'หมวดหมู่วิชาทั้งหมดถูกจัดเข้ากลุ่มเรียบร้อยแล้ว'
+            : 'ไม่พบหมวดหมู่ที่ตรงกับทั้งกลุ่มและสถานะที่เลือกอยู่ในขณะนี้'
+      }
+    }
+    if (cm.groupFilter !== ALL_GROUPS_FILTER_KEY) {
+      const activeGroupName = cm.groupNameMap[cm.groupFilter] || 'กลุ่มที่เลือก'
+      return {
+        title: `ยังไม่มีหมวดหมู่ในกลุ่ม "${activeGroupName}"`,
+        description:
+          cm.statusFilter === 'all'
+            ? 'กด "+ เพิ่มหมวดหมู่" เพื่อสร้างใหม่ในกลุ่มนี้ หรือย้ายหมวดหมู่ที่มีอยู่เข้ามาได้ทันที'
+            : 'ไม่พบหมวดหมู่ในกลุ่มนี้ที่ตรงกับสถานะการแสดงผลที่เลือก'
+      }
+    }
+    return cm.statusFilter === 'active'
       ? {
           title: 'ไม่มีหมวดหมู่ที่เปิดใช้งานอยู่ในขณะนี้',
           description: 'หมวดหมู่ทั้งหมดถูกปิดใช้งานอยู่ คุณสามารถกดดูทั้งหมดเพื่อเปิดใช้งานได้'
@@ -33,9 +69,10 @@ export default function CategoryManagerPage() {
           title: 'ไม่มีหมวดหมู่ที่ปิดใช้งานอยู่ในขณะนี้',
           description: 'หมวดหมู่วิชาทั้งหมดในระบบกำลังเปิดใช้งานอยู่'
         }
+  })()
 
   return (
-    <div className="space-y-5 relative pb-24">
+    <div className={`space-y-5 relative ${cm.selectedItems.length > 0 ? 'pb-32' : 'pb-16'}`}>
       <ConfirmModal
         isOpen={!!cm.deleteTarget}
         type="danger"
@@ -67,6 +104,17 @@ export default function CategoryManagerPage() {
         showModal={cm.showModal}
       />
 
+      <CategoryGroupManagerDrawer
+        isOpen={cm.isGroupDrawerOpen}
+        onClose={() => cm.setIsGroupDrawerOpen(false)}
+        ownerGroups={cm.ownerGroups}
+        totalCountsByGroupId={cm.totalCountsByGroupId}
+        onCreateGroup={cm.handleCreateGroup}
+        onRenameGroup={cm.handleRenameGroup}
+        onReorderGroups={cm.handleReorderGroups}
+        onDeleteGroup={cm.handleDeleteGroup}
+      />
+
       <AdminModalShell
         isOpen={cm.isFormOpen}
         onClose={cm.handleCloseForm}
@@ -91,6 +139,38 @@ export default function CategoryManagerPage() {
               className="w-full h-10 px-3.5 bg-zinc-50 dark:bg-[#1F1F1F] border border-zinc-200 dark:border-[#272727] rounded-xl text-sm text-zinc-900 dark:text-zinc-100 placeholder:text-zinc-400 dark:placeholder:text-zinc-500 focus:outline-none focus:ring-2 focus:ring-indigo-500 transition-colors duration-300"
             />
           </div>
+
+          {!cm.groupSchemaMissing && (
+            <div>
+              <label htmlFor="cat-group-select" className="block text-xs font-semibold text-zinc-700 dark:text-zinc-300 mb-1.5">
+                กลุ่มจัดเก็บ (ไม่บังคับ)
+              </label>
+              <select
+                id="cat-group-select"
+                value={cm.formGroupId}
+                disabled={!cm.canEditFormGroup}
+                onChange={(e) => cm.setFormGroupId(e.target.value)}
+                className="w-full h-10 px-3.5 bg-zinc-50 dark:bg-[#1F1F1F] border border-zinc-200 dark:border-[#272727] rounded-xl text-sm text-zinc-900 dark:text-zinc-100 focus:outline-none focus:ring-2 focus:ring-indigo-500 transition-colors duration-300 disabled:opacity-55 cursor-pointer disabled:cursor-not-allowed"
+              >
+                <option value="">ยังไม่จัดกลุ่ม</option>
+                {cm.ownerGroups.map((group) => (
+                  <option key={group.id} value={group.id}>
+                    {group.name}
+                  </option>
+                ))}
+                {cm.formGroupId && !cm.ownerGroups.some((g) => g.id === cm.formGroupId) && (
+                  <option value={cm.formGroupId}>
+                    {cm.groupNameMap[cm.formGroupId] || 'กลุ่มของเจ้าของหลัก'}
+                  </option>
+                )}
+              </select>
+              {!cm.canEditFormGroup && (
+                <p className="text-[11px] text-zinc-500 dark:text-zinc-400 mt-1">
+                  เฉพาะเจ้าของหลักเท่านั้นที่สามารถเปลี่ยนกลุ่มจัดเก็บของหมวดหมู่นี้ได้
+                </p>
+              )}
+            </div>
+          )}
 
           <div>
             <label htmlFor="cat-desc-input" className="block text-xs font-semibold text-zinc-700 dark:text-zinc-300 mb-1.5">
@@ -125,82 +205,144 @@ export default function CategoryManagerPage() {
         </form>
       </AdminModalShell>
 
-      <div className="bg-white dark:bg-[#181818] p-4 rounded-2xl border border-zinc-200 dark:border-[#272727] flex flex-col lg:flex-row lg:items-center justify-between gap-3">
-        <div className="flex flex-wrap items-center gap-2.5 min-w-0">
-          {cm.filteredCategories.length > 0 && (
-            <label className="inline-flex items-center gap-2 cursor-pointer bg-zinc-50 dark:bg-[#1F1F1F] px-3 py-1.5 rounded-xl border border-zinc-200 dark:border-[#272727] hover:border-zinc-300 dark:hover:border-[#313131] transition-colors duration-300 shrink-0">
-              <input
-                type="checkbox"
-                checked={cm.isAllCurrentPageSelected}
-                onChange={cm.handleSelectAllInPage}
-                className="w-4 h-4 accent-indigo-600 rounded cursor-pointer"
-              />
-              <span className="text-xs font-semibold text-zinc-700 dark:text-zinc-300 select-none tabular-nums">
-                เลือกหน้านี้ {cm.selectedCountInPage > 0 ? `(${cm.selectedCountInPage})` : ''}
-              </span>
-            </label>
-          )}
-
-          <div
-            role="group"
-            aria-label="กรองตามสถานะการแสดงผล"
-            className="inline-flex items-center p-1 rounded-xl border border-zinc-200 dark:border-[#272727] bg-zinc-100 dark:bg-[#1F1F1F] overflow-x-auto max-w-full"
-          >
-            {STATUS_FILTER_OPTIONS.map((option) => {
-              const isActive = cm.statusFilter === option.key
-              const count = cm.statusCounts[option.key] ?? 0
-              return (
-                <button
-                  key={option.key}
-                  type="button"
-                  aria-pressed={isActive}
-                  onClick={() => cm.handleStatusFilterChange(option.key)}
-                  className={`h-8 px-3 rounded-lg text-xs font-semibold transition-all duration-300 ease-premium cursor-pointer shrink-0 inline-flex items-center gap-1.5 ${
-                    isActive
-                      ? 'bg-white dark:bg-[#272727] text-zinc-900 dark:text-zinc-100 shadow-xs'
-                      : 'text-zinc-600 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-zinc-100'
-                  }`}
-                >
-                  <span>{option.label}</span>
-                  <span
-                    className={`font-mono tabular-nums ${
-                      isActive ? 'text-indigo-600 dark:text-indigo-400' : 'text-zinc-500 dark:text-zinc-500'
-                    }`}
-                  >
-                    ({count.toLocaleString('th-TH')})
-                  </span>
-                </button>
-              )
-            })}
+      {cm.groupSchemaMissing && (
+        <div
+          role="alert"
+          className="rounded-2xl border border-amber-300 dark:border-amber-500/40 bg-amber-50 dark:bg-[#131209] px-4 py-3 text-xs text-amber-950 dark:text-amber-200 flex items-start gap-2.5"
+        >
+          <AlertTriangleIcon className="w-4 h-4 text-amber-600 dark:text-amber-400 shrink-0 mt-0.5" />
+          <div className="space-y-0.5">
+            <p className="font-bold">ยังไม่ได้ติดตั้งตารางกลุ่มจัดเก็บใน Supabase</p>
+            <p className="leading-relaxed">
+              กรุณารันไฟล์ SQL Migration{' '}
+              <code className="font-mono bg-amber-100/80 dark:bg-amber-500/20 px-1.5 py-0.5 rounded">
+                supabase/migrations/20261220_create_category_groups.sql
+              </code>{' '}
+              ใน Supabase SQL Editor เพื่อเปิดใช้งานระบบกลุ่มหมวดหมู่ (ฟีเจอร์จัดการหมวดหมู่เดิมยังคงใช้งานได้ตามปกติ)
+            </p>
           </div>
-
-          {cm.filteredCategories.length > 0 && (
-            <span className="text-xs font-medium text-zinc-500 dark:text-zinc-400 bg-zinc-100 dark:bg-[#1F1F1F] px-2.5 py-1 rounded-md tabular-nums shrink-0">
-              หน้า {cm.currentPage}/{cm.totalPages}
-            </span>
-          )}
         </div>
+      )}
 
-        <div className="flex items-center gap-2 justify-end shrink-0">
-          {cm.filteredCategories.length > 1 && (
-            <button
-              type="button"
-              onClick={cm.toggleSortOrder}
-              className="h-10 inline-flex items-center gap-1.5 bg-zinc-50 hover:bg-zinc-100 dark:bg-[#1F1F1F] dark:hover:bg-[#272727] px-3 rounded-xl border border-zinc-200 dark:border-[#272727] text-xs font-semibold text-zinc-700 dark:text-zinc-300 transition-all duration-300 ease-premium active:scale-[0.98] cursor-pointer"
-            >
-              <SortIcon className="w-3.5 h-3.5 text-zinc-400" />
-              <span>{cm.sortOrder === 'asc' ? 'เก่าไปใหม่' : 'ใหม่ไปเก่า'}</span>
-            </button>
-          )}
+      {cm.feedbackBanner && (
+        <div
+          role="status"
+          aria-live="polite"
+          className={`rounded-2xl border px-4 py-3 text-xs font-semibold flex items-center justify-between gap-3 animate-fadeIn ${
+            cm.feedbackBanner.tone === 'warning'
+              ? 'border-amber-300 dark:border-amber-500/40 bg-amber-50 dark:bg-[#131209] text-amber-900 dark:text-amber-200'
+              : 'border-emerald-200 dark:border-emerald-500/35 bg-emerald-50 dark:bg-emerald-500/10 text-emerald-800 dark:text-emerald-200'
+          }`}
+        >
+          <div className="flex items-center gap-2 min-w-0">
+            {cm.feedbackBanner.tone === 'warning' ? (
+              <AlertTriangleIcon className="w-4 h-4 shrink-0" />
+            ) : (
+              <CheckCircleIcon className="w-4 h-4 shrink-0" />
+            )}
+            <span className="leading-relaxed">{cm.feedbackBanner.message}</span>
+          </div>
           <button
             type="button"
-            onClick={cm.handleOpenCreateForm}
-            className="h-10 px-4 bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl text-sm font-semibold transition-all duration-300 ease-premium active:scale-[0.98] cursor-pointer inline-flex items-center gap-1.5 shrink-0"
+            onClick={() => cm.setFeedbackBanner(null)}
+            aria-label="ปิดการแจ้งเตือน"
+            className="p-1 rounded-lg hover:bg-black/5 dark:hover:bg-white/10 cursor-pointer shrink-0"
           >
-            <PlusIcon className="w-4 h-4" />
-            <span>เพิ่มหมวดหมู่</span>
+            <CloseIcon className="w-3.5 h-3.5" />
           </button>
         </div>
+      )}
+
+      <div className="bg-white dark:bg-[#181818] p-4 rounded-2xl border border-zinc-200 dark:border-[#272727] space-y-3">
+        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+          <div className="flex flex-wrap items-center gap-2.5 min-w-0">
+            {cm.filteredCategories.length > 0 && (
+              <label className="inline-flex items-center gap-2 cursor-pointer bg-zinc-50 dark:bg-[#1F1F1F] px-3 py-1.5 rounded-xl border border-zinc-200 dark:border-[#272727] hover:border-zinc-300 dark:hover:border-[#313131] transition-colors duration-300 shrink-0">
+                <input
+                  type="checkbox"
+                  checked={cm.isAllCurrentPageSelected}
+                  onChange={cm.handleSelectAllInPage}
+                  className="w-4 h-4 accent-indigo-600 rounded cursor-pointer"
+                />
+                <span className="text-xs font-semibold text-zinc-700 dark:text-zinc-300 select-none tabular-nums">
+                  เลือกหน้านี้ {cm.selectedCountInPage > 0 ? `(${cm.selectedCountInPage})` : ''}
+                </span>
+              </label>
+            )}
+
+            <div
+              role="group"
+              aria-label="กรองตามสถานะการแสดงผล"
+              className="inline-flex items-center p-1 rounded-xl border border-zinc-200 dark:border-[#272727] bg-zinc-100 dark:bg-[#1F1F1F] overflow-x-auto max-w-full"
+            >
+              {STATUS_FILTER_OPTIONS.map((option) => {
+                const isActive = cm.statusFilter === option.key
+                const count = cm.statusCounts[option.key] ?? 0
+                return (
+                  <button
+                    key={option.key}
+                    type="button"
+                    aria-pressed={isActive}
+                    onClick={() => cm.handleStatusFilterChange(option.key)}
+                    className={`h-8 px-3 rounded-lg text-xs font-semibold transition-all duration-300 ease-premium cursor-pointer shrink-0 inline-flex items-center gap-1.5 ${
+                      isActive
+                        ? 'bg-white dark:bg-[#272727] text-zinc-900 dark:text-zinc-100 shadow-xs'
+                        : 'text-zinc-600 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-zinc-100'
+                    }`}
+                  >
+                    <span>{option.label}</span>
+                    <span
+                      className={`font-mono tabular-nums ${
+                        isActive ? 'text-indigo-600 dark:text-indigo-400' : 'text-zinc-500 dark:text-zinc-500'
+                      }`}
+                    >
+                      ({count.toLocaleString('th-TH')})
+                    </span>
+                  </button>
+                )
+              })}
+            </div>
+
+            {cm.filteredCategories.length > 0 && (
+              <span className="text-xs font-medium text-zinc-500 dark:text-zinc-400 bg-zinc-100 dark:bg-[#1F1F1F] px-2.5 py-1 rounded-md tabular-nums shrink-0">
+                หน้า {cm.currentPage}/{cm.totalPages}
+              </span>
+            )}
+          </div>
+
+          <div className="flex items-center gap-2 justify-end shrink-0">
+            {cm.filteredCategories.length > 1 && (
+              <button
+                type="button"
+                onClick={cm.toggleSortOrder}
+                className="h-10 inline-flex items-center gap-1.5 bg-zinc-50 hover:bg-zinc-100 dark:bg-[#1F1F1F] dark:hover:bg-[#272727] px-3 rounded-xl border border-zinc-200 dark:border-[#272727] text-xs font-semibold text-zinc-700 dark:text-zinc-300 transition-all duration-300 ease-premium active:scale-[0.98] cursor-pointer"
+              >
+                <SortIcon className="w-3.5 h-3.5 text-zinc-400" />
+                <span>{cm.sortOrder === 'asc' ? 'เก่าไปใหม่' : 'ใหม่ไปเก่า'}</span>
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={cm.handleOpenCreateForm}
+              className="h-10 px-4 bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl text-sm font-semibold transition-all duration-300 ease-premium active:scale-[0.98] cursor-pointer inline-flex items-center gap-1.5 shrink-0"
+            >
+              <PlusIcon className="w-4 h-4" />
+              <span>เพิ่มหมวดหมู่</span>
+            </button>
+          </div>
+        </div>
+
+        {!cm.groupSchemaMissing && (
+          <div className="pt-3 border-t border-zinc-100 dark:border-[#272727]">
+            <CategoryGroupFilterBar
+              groups={cm.visibleFilterGroups}
+              activeGroup={cm.groupFilter}
+              groupCounts={cm.groupCounts}
+              onSelectGroup={cm.handleGroupFilterChange}
+              onOpenManager={() => cm.setIsGroupDrawerOpen(true)}
+            />
+          </div>
+        )}
       </div>
 
       <section className="space-y-3">
@@ -219,15 +361,16 @@ export default function CategoryManagerPage() {
             icon={<FolderIcon className="w-5 h-5 text-indigo-600 dark:text-indigo-400" />}
             title={emptyFilterCopy.title}
             description={emptyFilterCopy.description}
-            actionText="แสดงทั้งหมด"
-            onAction={() => cm.handleStatusFilterChange('all')}
+            actionText={hasActiveFilter ? 'แสดงทุกกลุ่มและทุกสถานะ' : 'แสดงทั้งหมด'}
+            onAction={cm.handleResetFilters}
           />
         ) : (
           cm.paginatedCategories.map((cat) => {
-            const isOwner = cat.created_by === cm.currentUserId || cm.userRole === 'admin'
+            const isOwner = canManageCategoryGroup(cat, cm.currentUserId, cm.userRole)
             const isCoOwner = (cat.co_owners || []).includes(cm.currentUserId) && !isOwner
             const coOwnersCount = (cat.co_owners || []).length
             const isSelected = cm.selectedItems.includes(cat.id)
+            const resolvedGroupName = cat.group_id ? cm.groupNameMap[cat.group_id] || '' : ''
 
             return (
               <article
@@ -262,6 +405,16 @@ export default function CategoryManagerPage() {
                       >
                         {cat.is_active ? 'เปิดใช้งาน' : 'ปิดใช้งาน'}
                       </span>
+                      {!cm.groupSchemaMissing && (
+                        <CategoryGroupBadge
+                          category={cat}
+                          groupName={resolvedGroupName}
+                          canEdit={isOwner}
+                          ownerGroups={cm.ownerGroups}
+                          onQuickMove={cm.handleQuickMoveCategory}
+                          onQuickCreateAndMove={cm.handleQuickCreateAndMoveSingle}
+                        />
+                      )}
                       {isOwner ? (
                         <span className="text-xs font-medium px-2 py-0.5 rounded-md bg-amber-50 dark:bg-amber-500/10 text-amber-800 dark:text-amber-300 border border-amber-200 dark:border-amber-500/25 shrink-0">
                           เจ้าของหลัก
@@ -374,8 +527,42 @@ export default function CategoryManagerPage() {
       <BatchActionBar
         selectedCount={cm.selectedItems.length}
         itemName="หมวด"
-        onClearSelection={() => cm.setSelectedItems([])}
+        onClearSelection={() => {
+          setBulkMoveOpen(false)
+          cm.setSelectedItems([])
+        }}
         onToggleStatus={cm.handleBatchToggleStatus}
+        moveSlot={
+          !cm.groupSchemaMissing ? (
+            <div className="relative">
+              <button
+                ref={bulkMoveAnchorRef}
+                type="button"
+                disabled={cm.bulkMoving}
+                aria-expanded={bulkMoveOpen}
+                aria-haspopup="dialog"
+                onClick={() => setBulkMoveOpen((prev) => !prev)}
+                className="px-3 py-2 bg-indigo-50 hover:bg-indigo-100 dark:bg-indigo-500/15 dark:hover:bg-indigo-500/25 text-indigo-700 dark:text-indigo-300 border border-indigo-200 dark:border-indigo-500/35 rounded-xl text-xs font-semibold transition-all duration-300 ease-premium active:scale-[0.98] inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap disabled:opacity-50"
+              >
+                <FolderIcon className="w-3.5 h-3.5" />
+                <span>{cm.bulkMoving ? 'กำลังย้าย...' : 'ย้ายเข้ากลุ่ม'}</span>
+              </button>
+
+              <GroupSelectPopover
+                isOpen={bulkMoveOpen}
+                onClose={() => setBulkMoveOpen(false)}
+                anchorRef={bulkMoveAnchorRef}
+                groups={cm.ownerGroups}
+                onSelectGroup={cm.handleBulkMoveToGroup}
+                onCreateAndMove={cm.handleBulkCreateAndMove}
+                busy={cm.bulkMoving}
+                preferredPlacement="top"
+                preferredAlign="right"
+                title={`ย้าย ${cm.selectedItems.length} หมวดเข้ากลุ่ม`}
+              />
+            </div>
+          ) : null
+        }
         onDelete={() => cm.setDeleteTarget(cm.selectedItems)}
       />
     </div>

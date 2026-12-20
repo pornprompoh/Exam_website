@@ -274,3 +274,27 @@ export function AlignTextIcon({ className }) {
     </svg>
   )
 }
+
+export function ArrowUpIcon({ className }) {
+  return (
+    <svg {...baseProps(className)}>
+      <path d="M12 19V5M5 12l7-7 7 7" />
+    </svg>
+  )
+}
+
+export function ArrowDownIcon({ className }) {
+  return (
+    <svg {...baseProps(className)}>
+      <path d="M12 5v14M19 12l-7 7-7-7" />
+    </svg>
+  )
+}
+
+export function CheckIcon({ className }) {
+  return (
+    <svg {...baseProps(className)}>
+      <path d="M20 6 9 17l-5-5" />
+    </svg>
+  )
+}

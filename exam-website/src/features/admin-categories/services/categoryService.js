@@ -21,12 +21,22 @@ export async function fetchManagedCategories(role, userId) {
   )
 }
 
-export async function saveCategory({ editingCat, name, description, currentUserId }) {
+export async function saveCategory({
+  editingCat,
+  name,
+  description,
+  currentUserId,
+  groupId = undefined,
+  includeGroupId = false
+}) {
   const payload = {
     name: name.trim(),
     description: description.trim(),
-    is_active: true,
+    is_active: editingCat ? editingCat.is_active : true,
     created_by: editingCat ? editingCat.created_by : currentUserId || null
+  }
+  if (includeGroupId) {
+    payload.group_id = groupId || null
   }
   if (editingCat) {
     const { error } = await supabase.from('categories').update(payload).eq('id', editingCat.id)

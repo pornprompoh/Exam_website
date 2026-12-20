@@ -217,6 +217,16 @@
   background: var(--scrollbar-thumb-hover);
 }
 
+/* Completely hidden scrollbar for horizontal chip filter rows */
+.scrollbar-none {
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+
+.scrollbar-none::-webkit-scrollbar {
+  display: none;
+}
+
 /* Approved motion curve (0.22, 1, 0.36, 1) — >= 200ms */
 @keyframes fadeIn {
   from { opacity: 0; }

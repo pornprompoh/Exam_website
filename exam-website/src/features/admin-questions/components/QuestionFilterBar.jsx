@@ -6,6 +6,7 @@ export default function QuestionFilterBar({
   onCategoryChange,
   searchValue = '',
   onSearchChange,
+  emptyCategoryText = 'ยังไม่มีหมวดหมู่วิชาของตนเอง',
   children
 }) {
   return (
@@ -25,8 +26,8 @@ export default function QuestionFilterBar({
             ))}
           </select>
         ) : (
-          <div className="h-10 px-3 bg-rose-50 dark:bg-rose-500/10 border border-rose-200 dark:border-rose-500/25 text-rose-700 dark:text-rose-300 rounded-xl text-xs font-semibold flex items-center shrink-0">
-            ยังไม่มีหมวดหมู่วิชาของตนเอง
+          <div className="h-10 px-3 bg-zinc-100 dark:bg-[#1F1F1F] border border-zinc-200 dark:border-[#272727] text-zinc-600 dark:text-zinc-400 rounded-xl text-xs font-semibold flex items-center shrink-0">
+            {emptyCategoryText}
           </div>
         )}
 
