@@ -1,6 +1,7 @@
 import { useState, useEffect, useRef, useMemo, useCallback } from 'react'
 import { getGeminiApiKey } from '../../../../shared/lib/geminiApiKey'
 import { DEFAULT_STANDARD_MODEL, resolveHybridModelPair } from '../../../../shared/lib/geminiModels'
+import useAsyncActionLock from '../../../../shared/hooks/useAsyncActionLock'
 import {
   DEFAULT_AUDITOR_BATCH_SIZE,
   MAX_AUDITOR_BATCH_SIZE,
@@ -40,6 +41,7 @@ export function useExamAuditor({ isOpen, onClose, categories, categoryId, initia
   const [auditError, setAuditError] = useState('')
   const [progress, setProgress] = useState(null)
   const abortControllerRef = useRef(null)
+  const actionLock = useAsyncActionLock()
 
   const [flaggedSearch, setFlaggedSearch] = useState('')
   const [selectedFlaggedIds, setSelectedFlaggedIds] = useState([])
@@ -156,85 +158,86 @@ export function useExamAuditor({ isOpen, onClose, categories, categoryId, initia
     setAuditError('')
   }
 
-  const handleStartAudit = async () => {
-    try {
-      if (!getGeminiApiKey()) {
+  const handleStartAudit = () =>
+    actionLock.runLocked('auditor-run', async () => {
+      try {
+        if (!getGeminiApiKey()) {
+          setShowKeyRequired(true)
+          return
+        }
+      } catch (error) {
+        setAuditError(error.message)
         setShowKeyRequired(true)
         return
       }
-    } catch (error) {
-      setAuditError(error.message)
-      setShowKeyRequired(true)
-      return
-    }
 
-    if (stats.unchecked === 0) {
-      return notify(
-        'info',
-        'ตรวจครบทุกข้อแล้ว',
-        'ไม่พบข้อสอบสถานะ unchecked ในขอบเขตที่เลือก หากต้องการตรวจใหม่กรุณากด "รีเซ็ตสถานะเพื่อตรวจใหม่"'
-      )
-    }
-
-    const parsedBatch = parseInt(batchSizeInput, 10)
-    if (Number.isNaN(parsedBatch) || parsedBatch < MIN_AUDITOR_BATCH_SIZE || parsedBatch > MAX_AUDITOR_BATCH_SIZE) {
-      return notify(
-        'warning',
-        'ขนาด Mega-Batch ไม่ถูกต้อง',
-        `กรุณาระบุขนาด Mega-Batch ระหว่าง ${MIN_AUDITOR_BATCH_SIZE} ถึง ${MAX_AUDITOR_BATCH_SIZE} ข้อต่อรอบ`
-      )
-    }
-
-    let maxQuestions = null
-    if (limitMode === 'custom') {
-      const parsedLimit = parseInt(customLimitInput, 10)
-      if (Number.isNaN(parsedLimit) || parsedLimit < 1) {
-        return notify('warning', 'จำนวนข้อไม่ถูกต้อง', 'กรุณาระบุจำนวนข้อสอบที่ต้องการตรวจตั้งแต่ 1 ข้อขึ้นไป')
-      }
-      maxQuestions = parsedLimit
-    }
-
-    setAuditError('')
-    setIsAuditing(true)
-    const controller = new AbortController()
-    abortControllerRef.current = controller
-
-    try {
-      const result = await runAnswerAuditPipeline({
-        categoryId: selectedScope,
-        maxQuestions,
-        batchSize: parsedBatch,
-        modelRoutingMode,
-        deepModelOverride: selectedDeepModel,
-        signal: controller.signal,
-        onProgress: (nextProgress) => setProgress(nextProgress),
-        onStatsUpdated: async () => {
-          await refreshAuditData(selectedScope, { silent: true })
-          onQuestionsChanged?.({ reloadTable: false })
-        }
-      })
-
-      await refreshAuditData(selectedScope)
-      onQuestionsChanged?.({ reloadTable: false })
-
-      if (result.completed) {
-        const totalFlaggedNow = result.runStats.stage0Flagged + result.runStats.stage2ConfirmedFlagged
-        const totalVerifiedNow = result.runStats.stage1Verified + result.runStats.stage2FalsePositivesCleared
-        notify(
-          totalFlaggedNow > 0 ? 'warning' : 'success',
-          'ตรวจทานเฉลยเสร็จสมบูรณ์',
-          `ตรวจผ่าน ${totalVerifiedNow} ข้อ · พบเฉลยอาจผิด (Flagged) ${totalFlaggedNow} ข้อ (Flash Lite ${result.runStats.stage1Requests} req · Flash Standard ${result.runStats.stage2Requests} req)`
+      if (stats.unchecked === 0) {
+        return notify(
+          'info',
+          'ตรวจครบทุกข้อแล้ว',
+          'ไม่พบข้อสอบสถานะ unchecked ในขอบเขตที่เลือก หากต้องการตรวจใหม่กรุณากด "รีเซ็ตสถานะเพื่อตรวจใหม่"'
         )
       }
-    } catch (error) {
-      setAuditError(error.message)
-      await refreshAuditData(selectedScope)
-      onQuestionsChanged?.({ reloadTable: false })
-    } finally {
-      setIsAuditing(false)
-      abortControllerRef.current = null
-    }
-  }
+
+      const parsedBatch = parseInt(batchSizeInput, 10)
+      if (Number.isNaN(parsedBatch) || parsedBatch < MIN_AUDITOR_BATCH_SIZE || parsedBatch > MAX_AUDITOR_BATCH_SIZE) {
+        return notify(
+          'warning',
+          'ขนาด Mega-Batch ไม่ถูกต้อง',
+          `กรุณาระบุขนาด Mega-Batch ระหว่าง ${MIN_AUDITOR_BATCH_SIZE} ถึง ${MAX_AUDITOR_BATCH_SIZE} ข้อต่อรอบ`
+        )
+      }
+
+      let maxQuestions = null
+      if (limitMode === 'custom') {
+        const parsedLimit = parseInt(customLimitInput, 10)
+        if (Number.isNaN(parsedLimit) || parsedLimit < 1) {
+          return notify('warning', 'จำนวนข้อไม่ถูกต้อง', 'กรุณาระบุจำนวนข้อสอบที่ต้องการตรวจตั้งแต่ 1 ข้อขึ้นไป')
+        }
+        maxQuestions = parsedLimit
+      }
+
+      setAuditError('')
+      setIsAuditing(true)
+      const controller = new AbortController()
+      abortControllerRef.current = controller
+
+      try {
+        const result = await runAnswerAuditPipeline({
+          categoryId: selectedScope,
+          maxQuestions,
+          batchSize: parsedBatch,
+          modelRoutingMode,
+          deepModelOverride: selectedDeepModel,
+          signal: controller.signal,
+          onProgress: (nextProgress) => setProgress(nextProgress),
+          onStatsUpdated: async () => {
+            await refreshAuditData(selectedScope, { silent: true })
+            onQuestionsChanged?.({ reloadTable: false })
+          }
+        })
+
+        await refreshAuditData(selectedScope)
+        onQuestionsChanged?.({ reloadTable: false })
+
+        if (result.completed) {
+          const totalFlaggedNow = result.runStats.stage0Flagged + result.runStats.stage2ConfirmedFlagged
+          const totalVerifiedNow = result.runStats.stage1Verified + result.runStats.stage2FalsePositivesCleared
+          notify(
+            totalFlaggedNow > 0 ? 'warning' : 'success',
+            'ตรวจทานเฉลยเสร็จสมบูรณ์',
+            `ตรวจผ่าน ${totalVerifiedNow} ข้อ · พบเฉลยอาจผิด (Flagged) ${totalFlaggedNow} ข้อ (Flash Lite ${result.runStats.stage1Requests} req · Flash Standard ${result.runStats.stage2Requests} req)`
+          )
+        }
+      } catch (error) {
+        setAuditError(error.message)
+        await refreshAuditData(selectedScope)
+        onQuestionsChanged?.({ reloadTable: false })
+      } finally {
+        setIsAuditing(false)
+        abortControllerRef.current = null
+      }
+    })
 
   const handlePauseAudit = () => {
     abortControllerRef.current?.abort()

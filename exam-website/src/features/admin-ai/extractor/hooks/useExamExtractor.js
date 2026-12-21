@@ -1,6 +1,7 @@
 import { useState, useEffect, useRef, useMemo, useCallback } from 'react'
 import { getGeminiApiKey } from '../../../../shared/lib/geminiApiKey'
 import { DEFAULT_STANDARD_MODEL, resolveHybridModelPair } from '../../../../shared/lib/geminiModels'
+import useAsyncActionLock from '../../../../shared/hooks/useAsyncActionLock'
 import { validateExtractorFiles } from '../../shared/utils/pdfPipelineUtils'
 import { clearExtractionCheckpoint } from '../services/extractionCheckpointService'
 import {
@@ -53,6 +54,7 @@ export function useExamExtractor({
   const [showDetailsPanel, setShowDetailsPanel] = useState(false)
   const [detailsSubTab, setDetailsSubTab] = useState('skipped_items')
   const abortControllerRef = useRef(null)
+  const actionLock = useAsyncActionLock()
 
   const [stagingItems, setStagingItems] = useState([])
   const [exactStagingCount, setExactStagingCount] = useState(0)
@@ -259,143 +261,145 @@ export function useExamExtractor({
     })
   }
 
-  const handleStartExtraction = async ({ resumeFromCheckpoint = true } = {}) => {
-    try {
-      if (!getGeminiApiKey()) {
+  const handleStartExtraction = ({ resumeFromCheckpoint = true } = {}) =>
+    actionLock.runLocked('extractor-run', async () => {
+      try {
+        if (!getGeminiApiKey()) {
+          setShowKeyRequired(true)
+          return
+        }
+      } catch (error) {
+        setFileError(error.message)
         setShowKeyRequired(true)
         return
       }
-    } catch (error) {
-      setFileError(error.message)
-      setShowKeyRequired(true)
-      return
-    }
 
-    if (!selectedCategory) {
-      return notify('warning', 'ยังไม่ได้เลือกวิชา', 'กรุณาเลือกหมวดหมู่วิชาก่อนเริ่มสกัดข้อสอบ')
-    }
-    if (files.length === 0 || fileError) {
-      return notify('warning', 'กรุณาเลือกไฟล์ที่ถูกต้อง', fileError || 'กรุณาอัปโหลดไฟล์ PDF หรือรูปภาพก่อนเริ่มสกัด')
-    }
-
-    const parsedBatch = pagesPerBatchInput.trim() ? parseInt(pagesPerBatchInput, 10) : null
-    if (parsedBatch !== null && (Number.isNaN(parsedBatch) || parsedBatch < 1 || parsedBatch > 30)) {
-      return notify(
-        'warning',
-        'จำนวนหน้าต่อรอบไม่ถูกต้อง',
-        'กรุณาระบุจำนวนหน้าต่อรอบระหว่าง 1 ถึง 30 หน้า (หรือเว้นว่างเพื่อใช้ค่าอัตโนมัติ)'
-      )
-    }
-
-    const parsedStart = startPageInput.trim() ? parseInt(startPageInput, 10) : null
-    const parsedEnd = endPageInput.trim() ? parseInt(endPageInput, 10) : null
-    if (parsedStart !== null && (Number.isNaN(parsedStart) || parsedStart < 1)) {
-      return notify('warning', 'หน้าเริ่มต้นไม่ถูกต้อง', 'กรุณาระบุเลขหน้าเริ่มต้นตั้งแต่ 1 ขึ้นไป')
-    }
-    if (parsedEnd !== null && parsedStart !== null && parsedEnd < parsedStart) {
-      return notify('warning', 'ช่วงหน้าไม่ถูกต้อง', 'หน้าสิ้นสุดต้องมากกว่าหรือเท่ากับหน้าเริ่มต้น')
-    }
-
-    setExtractionError('')
-    setIsExtracting(true)
-    const controller = new AbortController()
-    abortControllerRef.current = controller
-
-    try {
-      const result = await runVerbatimExamExtraction({
-        files,
-        categoryId: selectedCategory,
-        categoryName: selectedCategoryName,
-        currentUserId,
-        pagesPerBatchOverride: parsedBatch,
-        enablePageOverlap,
-        startPage: parsedStart,
-        endPage: parsedEnd,
-        modelRoutingMode,
-        deepModelOverride: selectedDeepModel,
-        resumeFromCheckpoint,
-        signal: controller.signal,
-        onProgress: (nextProgress) => {
-          setProgress(nextProgress)
-        },
-        onStagingUpdated: handleLiveStagingUpdated
-      })
-
-      await syncStagingSnapshot(selectedCategory)
-      if (files.length > 0) {
-        const refreshedProfile = await inspectExtractionFiles(files, selectedCategory).catch(() => null)
-        if (refreshedProfile) setFileProfile(refreshedProfile)
+      if (!selectedCategory) {
+        return notify('warning', 'ยังไม่ได้เลือกวิชา', 'กรุณาเลือกหมวดหมู่วิชาก่อนเริ่มสกัดข้อสอบ')
+      }
+      if (files.length === 0 || fileError) {
+        return notify('warning', 'กรุณาเลือกไฟล์ที่ถูกต้อง', fileError || 'กรุณาอัปโหลดไฟล์ PDF หรือรูปภาพก่อนเริ่มสกัด')
       }
 
-      if (result.completed) {
-        notify(
-          'success',
-          'สกัดและตรวจเฉลยครบทั้ง 3 ขั้นตอนแล้ว',
-          `เข้า Staging ${result.stats.savedToStaging} ข้อ · ตรงหนังสือ ${result.stats.bookVerifiedCount} · AI แก้เฉลย ${result.stats.aiOverriddenCount} · AI เฉลย ${result.stats.aiSolvedCount} ข้อ`
+      const parsedBatch = pagesPerBatchInput.trim() ? parseInt(pagesPerBatchInput, 10) : null
+      if (parsedBatch !== null && (Number.isNaN(parsedBatch) || parsedBatch < 1 || parsedBatch > 30)) {
+        return notify(
+          'warning',
+          'จำนวนหน้าต่อรอบไม่ถูกต้อง',
+          'กรุณาระบุจำนวนหน้าต่อรอบระหว่าง 1 ถึง 30 หน้า (หรือเว้นว่างเพื่อใช้ค่าอัตโนมัติ)'
         )
       }
-    } catch (error) {
-      setExtractionError(error.message)
-      await syncStagingSnapshot(selectedCategory)
-      if (files.length > 0) {
-        const refreshedProfile = await inspectExtractionFiles(files, selectedCategory).catch(() => null)
-        if (refreshedProfile) setFileProfile(refreshedProfile)
-      }
-    } finally {
-      setIsExtracting(false)
-      abortControllerRef.current = null
-    }
-  }
 
-  const handleRunPendingPass2And3 = async () => {
-    try {
-      if (!getGeminiApiKey()) {
+      const parsedStart = startPageInput.trim() ? parseInt(startPageInput, 10) : null
+      const parsedEnd = endPageInput.trim() ? parseInt(endPageInput, 10) : null
+      if (parsedStart !== null && (Number.isNaN(parsedStart) || parsedStart < 1)) {
+        return notify('warning', 'หน้าเริ่มต้นไม่ถูกต้อง', 'กรุณาระบุเลขหน้าเริ่มต้นตั้งแต่ 1 ขึ้นไป')
+      }
+      if (parsedEnd !== null && parsedStart !== null && parsedEnd < parsedStart) {
+        return notify('warning', 'ช่วงหน้าไม่ถูกต้อง', 'หน้าสิ้นสุดต้องมากกว่าหรือเท่ากับหน้าเริ่มต้น')
+      }
+
+      setExtractionError('')
+      setIsExtracting(true)
+      const controller = new AbortController()
+      abortControllerRef.current = controller
+
+      try {
+        const result = await runVerbatimExamExtraction({
+          files,
+          categoryId: selectedCategory,
+          categoryName: selectedCategoryName,
+          currentUserId,
+          pagesPerBatchOverride: parsedBatch,
+          enablePageOverlap,
+          startPage: parsedStart,
+          endPage: parsedEnd,
+          modelRoutingMode,
+          deepModelOverride: selectedDeepModel,
+          resumeFromCheckpoint,
+          signal: controller.signal,
+          onProgress: (nextProgress) => {
+            setProgress(nextProgress)
+          },
+          onStagingUpdated: handleLiveStagingUpdated
+        })
+
+        await syncStagingSnapshot(selectedCategory)
+        if (files.length > 0) {
+          const refreshedProfile = await inspectExtractionFiles(files, selectedCategory).catch(() => null)
+          if (refreshedProfile) setFileProfile(refreshedProfile)
+        }
+
+        if (result.completed) {
+          notify(
+            'success',
+            'สกัดและตรวจเฉลยครบทั้ง 3 ขั้นตอนแล้ว',
+            `เข้า Staging ${result.stats.savedToStaging} ข้อ · ตรงหนังสือ ${result.stats.bookVerifiedCount} · AI แก้เฉลย ${result.stats.aiOverriddenCount} · AI เฉลย ${result.stats.aiSolvedCount} ข้อ`
+          )
+        }
+      } catch (error) {
+        setExtractionError(error.message)
+        await syncStagingSnapshot(selectedCategory)
+        if (files.length > 0) {
+          const refreshedProfile = await inspectExtractionFiles(files, selectedCategory).catch(() => null)
+          if (refreshedProfile) setFileProfile(refreshedProfile)
+        }
+      } finally {
+        setIsExtracting(false)
+        abortControllerRef.current = null
+      }
+    })
+
+  const handleRunPendingPass2And3 = () =>
+    actionLock.runLocked('extractor-run', async () => {
+      try {
+        if (!getGeminiApiKey()) {
+          setShowKeyRequired(true)
+          return
+        }
+      } catch (error) {
+        setFileError(error.message)
         setShowKeyRequired(true)
         return
       }
-    } catch (error) {
-      setFileError(error.message)
-      setShowKeyRequired(true)
-      return
-    }
 
-    if (!selectedCategory || statusCounts.pending_answer === 0) return
+      if (!selectedCategory || statusCounts.pending_answer === 0) return
 
-    setExtractionError('')
-    setIsExtracting(true)
-    const controller = new AbortController()
-    abortControllerRef.current = controller
+      setExtractionError('')
+      setIsExtracting(true)
+      const controller = new AbortController()
+      abortControllerRef.current = controller
 
-    try {
-      const result = await runDeferredAnswerPipeline({
-        categoryId: selectedCategory,
-        fingerprint: fileProfile?.fingerprint || null,
-        currentUserId,
-        modelRoutingMode,
-        deepModelOverride: selectedDeepModel,
-        signal: controller.signal,
-        onProgress: (nextProgress) => {
-          setProgress(nextProgress)
-        },
-        onStagingUpdated: handleLiveStagingUpdated
-      })
+      try {
+        const result = await runDeferredAnswerPipeline({
+          categoryId: selectedCategory,
+          fingerprint: fileProfile?.fingerprint || null,
+          currentUserId,
+          modelRoutingMode,
+          deepModelOverride: selectedDeepModel,
+          signal: controller.signal,
+          onProgress: (nextProgress) => {
+            setProgress(nextProgress)
+          },
+          onStagingUpdated: handleLiveStagingUpdated
+        })
 
-      await syncStagingSnapshot(selectedCategory)
-      if (result.completed) {
-        notify(
-          'success',
-          'จับคู่และตรวจเฉลย Pass 2–3 สำเร็จ',
-          `ตรงหนังสือ ${result.stats.bookVerifiedCount} · AI แก้เฉลย ${result.stats.aiOverriddenCount} · AI เฉลย ${result.stats.aiSolvedCount} ข้อ`
-        )
+        await syncStagingSnapshot(selectedCategory)
+        if (result.completed) {
+          notify(
+            'success',
+            'จับคู่และตรวจเฉลย Pass 2–3 สำเร็จ',
+            `ตรงหนังสือ ${result.stats.bookVerifiedCount} · AI แก้เฉลย ${result.stats.aiOverriddenCount} · AI เฉลย ${result.stats.aiSolvedCount} ข้อ`
+          )
+        }
+      } catch (error) {
+        setExtractionError(error.message)
+        await syncStagingSnapshot(selectedCategory)
+      } finally {
+        setIsExtracting(false)
+        abortControllerRef.current = null
       }
-    } catch (error) {
-      setExtractionError(error.message)
-      await syncStagingSnapshot(selectedCategory)
-    } finally {
-      setIsExtracting(false)
-      abortControllerRef.current = null
-    }
-  }
+    })
 
   const handlePauseExtraction = () => {
     abortControllerRef.current?.abort()

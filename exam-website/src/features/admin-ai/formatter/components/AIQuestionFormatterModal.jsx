@@ -7,6 +7,7 @@ import {
   SparklesIcon
 } from '../../../../shared/components/AdminIcons'
 import AIKeyRequiredModal from '../../shared/components/AIKeyRequiredModal'
+import AIStatusBanner from '../../shared/components/AIStatusBanner'
 import { useQuestionFormatter } from '../hooks/useQuestionFormatter'
 import FormatterSetupPane from './FormatterSetupPane'
 import FormatterDiffPreview from './FormatterDiffPreview'
@@ -84,7 +85,8 @@ export default function AIQuestionFormatterModal({
           <button
             type="button"
             onClick={fmt.handleStartAiCheck}
-            disabled={fmt.scanning || fmt.selectedCandidates.length === 0}
+            disabled={fmt.scanning || fmt.isAiRunLocked || fmt.selectedCandidates.length === 0}
+            aria-busy={fmt.isAiRunLocked}
             className="h-10 px-5 rounded-xl bg-indigo-600 hover:bg-indigo-700 disabled:opacity-45 text-white text-sm font-semibold transition-all duration-300 ease-premium active:scale-[0.98] cursor-pointer inline-flex items-center gap-2"
           >
             <SparklesIcon className="w-4 h-4" />
@@ -118,7 +120,18 @@ export default function AIQuestionFormatterModal({
           ← กลับไปคัดกรองใหม่
         </button>
 
-        <div className="flex items-center justify-end gap-2">
+        <div className="flex flex-wrap items-center justify-end gap-2">
+          {fmt.canResumeBatches && (
+            <button
+              type="button"
+              disabled={fmt.saving || fmt.isAiRunLocked}
+              aria-busy={fmt.isAiRunLocked}
+              onClick={fmt.handleResumeAiCheck}
+              className="h-10 px-4 rounded-xl bg-indigo-600 hover:bg-indigo-700 disabled:opacity-45 text-white text-sm font-semibold transition-colors cursor-pointer"
+            >
+              ทำต่อจาก Batch {fmt.runOutcome.completedBatches + 1}/{fmt.runOutcome.totalBatches}
+            </button>
+          )}
           <button
             type="button"
             disabled={fmt.saving}
@@ -260,11 +273,33 @@ export default function AIQuestionFormatterModal({
                 Batch {fmt.runProgress?.batchIndex || 1} / {fmt.runProgress?.totalBatches || 1}
               </p>
             </div>
+
+            {fmt.statusEvent && (
+              <div className="w-full max-w-lg text-left">
+                <AIStatusBanner status={fmt.statusEvent} />
+              </div>
+            )}
           </div>
         )}
 
         {fmt.step === 'preview' && fmt.runOutcome && (
-          <div className="flex-1 min-h-0 overflow-y-auto scrollbar-auto-fade p-5 sm:p-6">
+          <div className="flex-1 min-h-0 overflow-y-auto scrollbar-auto-fade p-5 sm:p-6 space-y-4">
+            {fmt.canResumeBatches && (
+              <AIStatusBanner
+                status={
+                  fmt.statusEvent || {
+                    phase: fmt.runOutcome.status === 'cancelled' ? 'cancelled' : 'paused_partial',
+                    model: fmt.runOutcome.modelUsed,
+                    batchIndex: fmt.runOutcome.stoppedAtBatch,
+                    totalBatches: fmt.runOutcome.totalBatches,
+                    message: fmt.runOutcome.message
+                  }
+                }
+                onResume={fmt.handleResumeAiCheck}
+                resumeDisabled={fmt.saving || fmt.isAiRunLocked}
+                resumeLabel={`ทำต่อจาก Batch ${fmt.runOutcome.completedBatches + 1}/${fmt.runOutcome.totalBatches}`}
+              />
+            )}
             <FormatterDiffPreview
               results={fmt.runOutcome.results}
               selectedIds={fmt.selectedUpdateIds}

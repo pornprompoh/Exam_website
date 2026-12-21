@@ -388,16 +388,17 @@ export async function runVerbatimExamExtraction({
           pacer: litePacer,
           signal,
           quotaExceededMessage: `โควตาโมเดล ${getGeminiModelLabel(liteModel)} (429 Rate Limit / RPD) เต็มชั่วคราว บันทึกความคืบหน้าและ Answer Key Pool ไว้ใน Checkpoint แล้ว`,
-          onRetryStatus: (retryMessage) => {
+          onStatus: (ev) => {
             emitProgress({
               pass: 1,
-              activeModel: liteModel,
-              status: 'retrying',
+              activeModel: ev.targetModel || ev.model || liteModel,
+              status: ev.phase === 'running' ? 'extracting' : 'retrying',
+              statusEvent: ev,
               currentStartPage: chunkPages[0].pageNumber,
               currentEndPage: chunkPages[chunkPages.length - 1].pageNumber,
               currentMode: batchMode,
               resumedFromPage,
-              statusMessage: `ขั้น 1/3: ${retryMessage}`
+              statusMessage: `ขั้น 1/3: ${ev.message}`
             })
           }
         })
@@ -802,6 +803,11 @@ export async function runVerbatimExamExtraction({
         pass: currentPass,
         activeModel: liteModel,
         status: 'paused',
+        statusEvent: {
+          phase: 'cancelled',
+          model: liteModel,
+          message: `หยุดพักขั้น ${currentPass}/3 แล้ว (บันทึกผลที่เสร็จแล้วลง Checkpoint เรียบร้อย)`
+        },
         currentStartPage: lastCompletedPage,
         currentEndPage: lastCompletedPage,
         statusMessage:
@@ -812,6 +818,9 @@ export async function runVerbatimExamExtraction({
       return {
         completed: false,
         paused: true,
+        status: 'cancelled',
+        stoppedPageRange: lastCompletedPage < (stats.totalPages || 0) ? `${lastCompletedPage + 1}–${stats.totalPages}` : null,
+        errorCode: 'aborted',
         fingerprint,
         lastCompletedPage,
         currentPass,
@@ -823,6 +832,12 @@ export async function runVerbatimExamExtraction({
       pass: currentPass,
       activeModel: liteModel,
       status: 'error',
+      statusEvent: {
+        phase: error.isQuotaOrRateLimit ? 'paused_partial' : 'cooldown',
+        model: liteModel,
+        waitSeconds: error.retryAfterSec || null,
+        message: error.message
+      },
       currentStartPage: lastCompletedPage,
       currentEndPage: lastCompletedPage,
       statusMessage: error.message

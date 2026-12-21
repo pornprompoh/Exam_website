@@ -1,5 +1,5 @@
 import { getGeminiApiKey } from '../../../../shared/lib/geminiApiKey'
-import { DEFAULT_GEMINI_MODEL, getGeminiModel, getGeminiModelLabel, isFlashLiteModel } from '../../../../shared/lib/geminiModels'
+import { DEFAULT_GEMINI_MODEL, getGeminiModel } from '../../../../shared/lib/geminiModels'
 import {
   DEFAULT_FORMAT_BATCH_SIZE,
   buildBatchPayload,
@@ -9,11 +9,8 @@ import {
   verifyItemFormatIntegrity
 } from '../../../../shared/lib/questionFormatHelper'
 import { extractCompleteObjectsFromArrayField } from '../../shared/utils/partialJsonUtils'
-import { isAbortError, sleepWithAbort } from '../../shared/utils/geminiClientUtils'
+import { callGeminiJsonWithRetry, isAbortError } from '../../shared/utils/geminiClientUtils'
 import { FORMAT_CHECK_SYSTEM_INSTRUCTION, buildFormatCheckUserPrompt } from '../prompts/questionFormatPrompt'
-
-const LITE_BATCH_DELAY_MS = 2200
-const STANDARD_BATCH_DELAY_MS = 4500
 
 /**
  * Safely parse a JSON array returned by Gemini, stripping Markdown fences
@@ -181,103 +178,99 @@ function reconcileBatchResponse(candidates, rawItems) {
   })
 }
 
-async function callGeminiFormatBatch({ candidates, apiKey, model, signal }) {
+async function callGeminiFormatBatch({
+  candidates,
+  apiKey,
+  model,
+  batchIndex,
+  totalBatches,
+  signal,
+  onStatus
+}) {
   const payload = buildBatchPayload(candidates)
   const prompt = buildFormatCheckUserPrompt(payload)
-  const modelUrl = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(apiKey)}`
 
-  const response = await fetch(modelUrl, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
+  const geminiRes = await callGeminiJsonWithRetry({
+    apiKey,
+    model,
+    parts: [{ text: prompt }],
+    systemInstruction: FORMAT_CHECK_SYSTEM_INSTRUCTION,
+    temperature: 0,
+    maxOutputTokens: 8192,
+    batchIndex,
+    totalBatches,
     signal,
-    body: JSON.stringify({
-      systemInstruction: { parts: [{ text: FORMAT_CHECK_SYSTEM_INSTRUCTION }] },
-      contents: [{ parts: [{ text: prompt }] }],
-      generationConfig: {
-        responseMimeType: 'application/json',
-        temperature: 0,
-        maxOutputTokens: 8192
-      }
-    })
+    onStatus
   })
 
-  const responseText = await response.text()
-  let responseJson
-  try {
-    responseJson = responseText ? JSON.parse(responseText) : null
-  } catch {
-    responseJson = null
-  }
-
-  if (!response.ok) {
-    const apiMsg = responseJson?.error?.message || ''
-    if (response.status === 400 || response.status === 403) {
-      if (response.status === 403 || apiMsg.toLowerCase().includes('api key')) {
-        const err = new Error('API Key ไม่ถูกต้องหรือไม่มีสิทธิ์ใช้งาน กรุณาตรวจสอบในหน้าตั้งค่า AI')
-        err.httpStatus = response.status
-        err.isAuthError = true
-        throw err
-      }
-    }
-    if (response.status === 429) {
-      const err = new Error(
-        `ติดขีดจำกัดโควตา Gemini API (HTTP 429 · ${getGeminiModelLabel(model)}) — ระบบหยุดส่ง Batch ถัดไปและเก็บผลลัพธ์ของชุดที่ตรวจเสร็จแล้วไว้ให้เรียบร้อย`
-      )
-      err.httpStatus = 429
-      err.isRateLimit = true
-      throw err
-    }
-    const err = new Error(apiMsg || `เรียก Gemini API ไม่สำเร็จ (HTTP ${response.status})`)
-    err.httpStatus = response.status
-    throw err
-  }
-
-  const rawText = (responseJson?.candidates?.[0]?.content?.parts || []).map((part) => part.text || '').join('')
-  const parsed = parseFormatBatchJson(rawText)
+  const parsed = parseFormatBatchJson(geminiRes.text)
   if (parsed.parseFailed) {
     const err = new Error('รูปแบบ JSON ที่ AI ส่งกลับมาในชุดนี้ไม่สมบูรณ์')
     err.isParseError = true
+    err.errorCode = 'parse_error'
+    err.usedModels = geminiRes.usedModels || [geminiRes.modelUsed]
     throw err
   }
 
   return {
     reconciled: reconcileBatchResponse(candidates, parsed.items),
-    partialRecovered: parsed.partialRecovered
+    partialRecovered: parsed.partialRecovered,
+    modelUsed: geminiRes.modelUsed,
+    usedModels: geminiRes.usedModels || [geminiRes.modelUsed]
   }
 }
 
 /**
  * Run batch formatting check across pre-filtered candidates (max 25 items/request).
- * Preserves all completed batch results if HTTP 429 or a malformed batch occurs mid-run.
+ * Routes EVERY batch through the unified FIFO queue, min interval (`5.5s`/`13s`),
+ * smart 503/429 retry + cooldown, and quota-safe Flash Lite fallback.
+ *
+ * Always preserves completed batch results and supports resuming via `startFromBatch` + `initialResults`.
  */
 export async function runQuestionFormatBatches({
   candidates,
   batchSize = DEFAULT_FORMAT_BATCH_SIZE,
-  signal,
-  onBatchProgress
+  startFromBatch = 0,
+  initialResults = [],
+  signal = null,
+  onBatchProgress = null,
+  onStatus = null
 }) {
   const apiKey = getGeminiApiKey()
   if (!apiKey) {
     const err = new Error('ยังไม่ได้ตั้งค่า Gemini API Key กรุณาไปตั้งค่าในเมนูผู้ดูแลก่อน')
     err.isMissingKey = true
+    err.errorCode = 'auth'
     throw err
   }
 
   const model = getGeminiModel() || DEFAULT_GEMINI_MODEL
   const batches = chunkIntoBatches(candidates, batchSize)
-  const delayMs = isFlashLiteModel(model) ? LITE_BATCH_DELAY_MS : STANDARD_BATCH_DELAY_MS
+  const safeStartBatch = Math.min(Math.max(0, Number(startFromBatch) || 0), batches.length)
 
-  const results = []
+  const results = Array.isArray(initialResults) ? [...initialResults] : []
   const batchErrors = []
-  let completedBatches = 0
-  let processedCount = 0
+  const usedModelsSet = new Set()
+  let lastModelUsed = model
+  let completedBatches = safeStartBatch
+  let processedCount = results.length
+  let stoppedAtBatch = null
+  let errorCode = null
+  let message = ''
+  let retryAfterSec = null
   let stoppedByRateLimit = false
   let rateLimitMessage = ''
   let aborted = false
 
-  for (let batchIdx = 0; batchIdx < batches.length; batchIdx += 1) {
+  for (let batchIdx = safeStartBatch; batchIdx < batches.length; batchIdx += 1) {
     if (signal?.aborted) {
       aborted = true
+      stoppedAtBatch = batchIdx + 1
+      errorCode = 'aborted'
+      message =
+        completedBatches > 0
+          ? `ยกเลิกที่ Batch ${batchIdx + 1}/${batches.length} · เก็บผลลัพธ์ Batch 1–${completedBatches} เรียบร้อยแล้ว`
+          : 'ยกเลิกการตรวจสอบเรียบร้อยแล้ว'
       break
     }
 
@@ -295,25 +288,19 @@ export async function runQuestionFormatBatches({
       message: `Batch ${batchIdx + 1}/${batches.length} · กำลังตรวจข้อ ${startItem}–${endItem}`
     })
 
-    if (batchIdx > 0) {
-      try {
-        await sleepWithAbort(delayMs, signal)
-      } catch (sleepErr) {
-        if (isAbortError(sleepErr)) {
-          aborted = true
-          break
-        }
-        throw sleepErr
-      }
-    }
-
     try {
-      const { reconciled, partialRecovered } = await callGeminiFormatBatch({
+      const { reconciled, partialRecovered, modelUsed, usedModels } = await callGeminiFormatBatch({
         candidates: batch,
         apiKey,
         model,
-        signal
+        batchIndex: batchIdx + 1,
+        totalBatches: batches.length,
+        signal,
+        onStatus
       })
+
+      lastModelUsed = modelUsed || lastModelUsed
+      for (const m of usedModels || []) usedModelsSet.add(m)
 
       results.push(...reconciled)
       completedBatches += 1
@@ -323,36 +310,101 @@ export async function runQuestionFormatBatches({
         batchErrors.push(`Batch ${batchIdx + 1}/${batches.length} (ข้อ ${startItem}–${endItem}): กู้คืน JSON ได้บางส่วน`)
       }
     } catch (error) {
+      for (const m of error?.usedModels || []) usedModelsSet.add(m)
+
       if (isAbortError(error)) {
         aborted = true
+        stoppedAtBatch = batchIdx + 1
+        errorCode = 'aborted'
+        message =
+          completedBatches > 0
+            ? `ยกเลิกที่ Batch ${batchIdx + 1}/${batches.length} · เก็บผลลัพธ์ Batch 1–${completedBatches} เรียบร้อยแล้ว`
+            : 'ยกเลิกการตรวจสอบเรียบร้อยแล้ว'
+        onStatus?.({
+          phase: 'cancelled',
+          model: lastModelUsed,
+          batchIndex: batchIdx + 1,
+          totalBatches: batches.length,
+          message
+        })
         break
       }
 
-      if (error.isAuthError) {
+      if (error.isAuthError || error.errorCode === 'auth') {
         throw error
       }
 
-      if (error.httpStatus === 429 || error.isRateLimit) {
+      if (
+        error.httpStatus === 429 ||
+        error.httpStatus === 503 ||
+        error.isRateLimit ||
+        error.isQuotaOrRateLimit ||
+        error.errorCode === 'daily_quota'
+      ) {
         stoppedByRateLimit = true
-        rateLimitMessage = error.message
+        stoppedAtBatch = batchIdx + 1
+        errorCode = error.errorCode || (error.httpStatus === 503 ? '503' : '429')
+        retryAfterSec = error.retryAfterSec || null
+        rateLimitMessage =
+          completedBatches > 0
+            ? `หยุดชั่วคราวที่ Batch ${batchIdx + 1}/${batches.length} · เก็บผลลัพธ์ Batch 1–${completedBatches} เรียบร้อยแล้ว (${error.message})`
+            : error.message
+        message = rateLimitMessage
+        onStatus?.({
+          phase: 'paused_partial',
+          model: lastModelUsed,
+          batchIndex: batchIdx + 1,
+          totalBatches: batches.length,
+          waitSeconds: retryAfterSec,
+          message: rateLimitMessage
+        })
         break
       }
 
-      // Non-429 batch error (e.g., corrupted JSON or transient 500): record and keep moving so prior/other batches are safe
+      // Non-quota batch error (e.g., corrupted JSON): record and keep moving so prior/other batches are safe
       batchErrors.push(`Batch ${batchIdx + 1}/${batches.length} (ข้อ ${startItem}–${endItem}): ${error.message}`)
+      completedBatches += 1
       processedCount += batch.length
     }
   }
 
+  let status = 'completed'
+  if (aborted) {
+    status = results.length > 0 ? 'cancelled' : 'cancelled'
+  } else if (stoppedByRateLimit) {
+    status = results.length > 0 ? 'partial' : 'error'
+  } else if (batchErrors.length > 0 && results.length === 0) {
+    status = 'error'
+  }
+
+  if (status === 'completed') {
+    message = `ตรวจเสร็จครบทั้ง ${batches.length} Batch (${results.length} ข้อ)`
+    onStatus?.({
+      phase: 'done',
+      model: lastModelUsed,
+      batchIndex: batches.length,
+      totalBatches: batches.length,
+      message
+    })
+  }
+
   return {
     results,
+    status,
     completedBatches,
     totalBatches: batches.length,
+    stoppedAtBatch,
+    stoppedPageRange: null,
+    usedModels: [...usedModelsSet],
+    errorCode,
+    message,
+    retryAfterSec,
+    // Backwards-compatible properties
     processedCount,
     stoppedByRateLimit,
     rateLimitMessage,
     aborted,
     batchErrors,
-    modelUsed: model
+    modelUsed: lastModelUsed
   }
 }

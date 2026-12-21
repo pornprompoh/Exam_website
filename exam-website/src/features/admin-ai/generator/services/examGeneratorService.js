@@ -3,6 +3,7 @@ import { getGeminiApiKey } from '../../../../shared/lib/geminiApiKey'
 import { DEFAULT_GEMINI_MODEL, getGeminiModel } from '../../../../shared/lib/geminiModels'
 import { getQuestionShuffleOptions } from '../../../../shared/lib/optionLockHelper'
 import { insertPassagesAndQuestions } from '../../../admin-questions/services/passageService'
+import { callGeminiJsonWithRetry } from '../../shared/utils/geminiClientUtils'
 import { extractFileText, validateFileCount } from '../../shared/utils/pdfPipelineUtils'
 import {
   DIFFICULTY_DIRECTIVES,
@@ -25,14 +26,6 @@ function waitForProgressTransition() {
   return new Promise((resolve) => setTimeout(resolve, PROGRESS_STEP_DELAY_MS))
 }
 
-function parseResponse(text) {
-  try {
-    return text ? JSON.parse(text) : null
-  } catch {
-    return null
-  }
-}
-
 export async function generateExamQuestions({
   files,
   questionCount,
@@ -43,7 +36,9 @@ export async function generateExamQuestions({
   language = 'th_tech',
   distributionMode = 'importance',
   questionFormat = 'standalone',
-  onProgress
+  signal = null,
+  onProgress,
+  onStatus
 }) {
   const apiKey = getGeminiApiKey()
   if (!apiKey) throw new Error('ยังไม่ได้ตั้งค่า Gemini API Key กรุณาไปตั้งค่าในเมนูผู้ดูแลก่อน')
@@ -108,34 +103,18 @@ export async function generateExamQuestions({
   await waitForProgressTransition()
   onProgress?.(3, 'Gemini กำลังร่างโจทย์ ชอยส์ตัวเลือก และคำอธิบาย...')
 
-  const modelUrl = `https://generativelanguage.googleapis.com/v1beta/models/${selectedModel}:generateContent?key=${encodeURIComponent(apiKey)}`
-  const response = await fetch(modelUrl, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({
-      systemInstruction: {
-        parts: [{ text: GENERATOR_SYSTEM_INSTRUCTION }]
-      },
-      contents: [{ parts: [{ text: prompt }] }],
-      generationConfig: { responseMimeType: 'application/json', temperature: 0.3 }
-    })
+  const geminiResult = await callGeminiJsonWithRetry({
+    apiKey,
+    model: selectedModel,
+    parts: [{ text: prompt }],
+    systemInstruction: GENERATOR_SYSTEM_INSTRUCTION,
+    temperature: 0.3,
+    maxOutputTokens: 8192,
+    signal,
+    onStatus
   })
 
-  const responseText = await response.text()
-  const payload = parseResponse(responseText)
-
-  if (!response.ok) {
-    console.error('API Error Details:', response.status, responseText)
-    if (response.status === 400 || response.status === 403) {
-      throw new Error('API Key ไม่ถูกต้อง กรุณาตรวจสอบคีย์ที่ตั้งค่าไว้อีกครั้ง')
-    }
-    if (response.status === 429) {
-      throw new Error('โควตาการใช้งานของ API Key เต็มชั่วคราว กรุณารอสักครู่แล้วลองใหม่')
-    }
-    throw new Error(payload?.error?.message || `เรียกบริการ Gemini ไม่สำเร็จ (HTTP ${response.status})`)
-  }
-
-  const generatedText = payload?.candidates?.[0]?.content?.parts?.[0]?.text
+  const generatedText = geminiResult.text
   if (!generatedText) throw new Error('AI ไม่ส่งผลลัพธ์ข้อสอบกลับมา')
 
   const parsedPayload = parseGeneratorJsonResponse(generatedText)
@@ -184,7 +163,9 @@ export async function generateExamQuestions({
   await waitForProgressTransition()
   return {
     passages: finalPassages,
-    questions: finalQuestions
+    questions: finalQuestions,
+    modelUsed: geminiResult.modelUsed,
+    usedModels: geminiResult.usedModels
   }
 }
 

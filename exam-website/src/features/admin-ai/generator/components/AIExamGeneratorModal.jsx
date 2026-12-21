@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { getGeminiApiKey } from '../../../../shared/lib/geminiApiKey'
 import useAsyncActionLock from '../../../../shared/hooks/useAsyncActionLock'
 import AdminModalShell from '../../../../shared/components/AdminModalShell'
@@ -6,6 +6,8 @@ import { AlertTriangleIcon, SparklesIcon } from '../../../../shared/components/A
 import FileUploadDropzone from '../../shared/components/FileUploadDropzone'
 import ExamPreviewTable from '../../shared/components/ExamPreviewTable'
 import AIKeyRequiredModal from '../../shared/components/AIKeyRequiredModal'
+import AIStatusBanner from '../../shared/components/AIStatusBanner'
+import { isAbortError } from '../../shared/utils/geminiClientUtils'
 import IncomingFormatAssistBanner from '../../formatter/components/IncomingFormatAssistBanner'
 import { GENERATOR_PROMPT_PRESETS } from '../prompts/examGeneratorPrompt'
 import { generateExamQuestions, saveGeneratedQuestions } from '../services/examGeneratorService'
@@ -38,10 +40,18 @@ export default function AIExamGeneratorModal({
     message: 'กำลังอ่านและสกัดข้อความจากเอกสาร (PDF/TXT)...'
   })
   const [generationError, setGenerationError] = useState('')
+  const [statusEvent, setStatusEvent] = useState(null)
   const [saving, setSaving] = useState(false)
   const [fileError, setFileError] = useState('')
   const [showKeyRequired, setShowKeyRequired] = useState(false)
+  const abortRef = useRef(null)
   const actionLock = useAsyncActionLock()
+
+  useEffect(() => {
+    return () => {
+      abortRef.current?.abort()
+    }
+  }, [])
 
   if (!isOpen) return null
 
@@ -72,7 +82,10 @@ export default function AIExamGeneratorModal({
         return
       }
       if (fileError) return notify('warning', 'ไฟล์ไม่ถูกต้อง', fileError)
+      const controller = new AbortController()
+      abortRef.current = controller
       setGenerationError('')
+      setStatusEvent(null)
       setGenerationProgress({ step: 1, message: 'กำลังอ่านและสกัดข้อความจากเอกสาร (PDF/TXT)...' })
       setIsGenerating(true)
       try {
@@ -86,7 +99,9 @@ export default function AIExamGeneratorModal({
           language,
           distributionMode,
           questionFormat,
-          onProgress: (progressStep, message) => setGenerationProgress({ step: progressStep, message })
+          signal: controller.signal,
+          onProgress: (progressStep, message) => setGenerationProgress({ step: progressStep, message }),
+          onStatus: (ev) => setStatusEvent(ev)
         })
         const generated = Array.isArray(result) ? result : result.questions || []
         const generatedPassages = Array.isArray(result) ? [] : result.passages || []
@@ -97,11 +112,20 @@ export default function AIExamGeneratorModal({
         setQuestions(generated)
         setStep('review')
       } catch (error) {
-        setGenerationError(error.message)
+        if (isAbortError(error)) {
+          setStatusEvent({ phase: 'cancelled', message: 'ยกเลิกการสร้างข้อสอบเรียบร้อยแล้ว' })
+        } else {
+          setGenerationError(error.message)
+        }
       } finally {
+        abortRef.current = null
         setIsGenerating(false)
       }
     })
+  }
+
+  const handleCancelGenerate = () => {
+    abortRef.current?.abort()
   }
 
   const saveQuestion = (index, updatedQuestion) => {
@@ -155,6 +179,7 @@ export default function AIExamGeneratorModal({
   const handleClose = () => {
     setShowKeyRequired(false)
     if (isGenerating) {
+      abortRef.current?.abort()
       onClose()
       return
     }
@@ -167,6 +192,7 @@ export default function AIExamGeneratorModal({
     setDistributionMode('importance')
     setQuestionFormat('standalone')
     setStep('setup')
+    setStatusEvent(null)
     setGenerationProgress({ step: 1, message: 'กำลังอ่านและสกัดข้อความจากเอกสาร (PDF/TXT)...' })
     setGenerationError('')
     setFileError('')
@@ -315,9 +341,20 @@ export default function AIExamGeneratorModal({
                 style={{ width: `${[25, 50, 85, 100][generationProgress.step - 1]}%` }}
               />
             </div>
-            <p className="mt-5 max-w-sm text-xs leading-relaxed text-zinc-500 dark:text-zinc-400">
-              ใช้เวลาประมาณ 15 ถึง 30 วินาที สามารถคลิกพื้นหลังเพื่อปิดหน้าต่างชั่วคราวได้ ระบบจะทำงานต่อเนื่องอัตโนมัติ
-            </p>
+
+            {statusEvent && (
+              <div className="mt-4 w-full max-w-md text-left">
+                <AIStatusBanner status={statusEvent} />
+              </div>
+            )}
+
+            <button
+              type="button"
+              onClick={handleCancelGenerate}
+              className="mt-5 h-9 px-4 rounded-xl border border-rose-300 dark:border-rose-500/40 bg-rose-50 hover:bg-rose-100 dark:bg-rose-500/15 text-rose-700 dark:text-rose-300 text-xs font-semibold transition-colors cursor-pointer"
+            >
+              ยกเลิกคำขอ
+            </button>
           </div>
         )}
 

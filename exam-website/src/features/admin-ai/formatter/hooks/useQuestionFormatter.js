@@ -37,8 +37,10 @@ export function useQuestionFormatter({
   const [candidateSearch, setCandidateSearch] = useState('')
 
   const [runProgress, setRunProgress] = useState(null)
+  const [statusEvent, setStatusEvent] = useState(null)
   const [runError, setRunError] = useState('')
   const [runOutcome, setRunOutcome] = useState(null)
+  const [activeCandidatesSnapshot, setActiveCandidatesSnapshot] = useState([])
   const [selectedUpdateIds, setSelectedUpdateIds] = useState([])
 
   const [saving, setSaving] = useState(false)
@@ -49,6 +51,12 @@ export function useQuestionFormatter({
   const abortRef = useRef(null)
   const scanRequestIdRef = useRef(0)
   const actionLock = useAsyncActionLock()
+
+  useEffect(() => {
+    return () => {
+      abortRef.current?.abort()
+    }
+  }, [])
 
   const { activeModel, hasApiKey } = useMemo(() => {
     let model
@@ -134,6 +142,8 @@ export function useQuestionFormatter({
       setStep('setup')
       setSelectedCategoryId(initCat)
       setRunOutcome(null)
+      setStatusEvent(null)
+      setActiveCandidatesSnapshot([])
       setRunError('')
       setSaveSummary(null)
       setSelectedUpdateIds([])
@@ -212,7 +222,7 @@ export function useQuestionFormatter({
     [selectedCandidates.length]
   )
 
-  const handleStartAiCheck = () =>
+  const executeFormatterBatches = ({ candidatesToRun, startFromBatch = 0, initialResults = [] }) =>
     actionLock.runLocked('formatter-ai-run', async () => {
       try {
         if (!getGeminiApiKey()) {
@@ -224,30 +234,34 @@ export function useQuestionFormatter({
         return
       }
 
-      if (selectedCandidates.length === 0) return
+      if (!candidatesToRun || candidatesToRun.length === 0) return
 
+      const totalBatches = Math.ceil(candidatesToRun.length / DEFAULT_FORMAT_BATCH_SIZE)
       const controller = new AbortController()
       abortRef.current = controller
       setStep('running')
       setRunError('')
-      setRunOutcome(null)
-      setSelectedUpdateIds([])
+      setStatusEvent(null)
+      setActiveCandidatesSnapshot(candidatesToRun)
       setRunProgress({
-        batchIndex: 1,
-        totalBatches: selectedBatchCount,
-        startItem: 1,
-        endItem: Math.min(DEFAULT_FORMAT_BATCH_SIZE, selectedCandidates.length),
-        totalItems: selectedCandidates.length,
-        completedItems: 0,
-        message: `Batch 1/${selectedBatchCount} · กำลังตรวจข้อ 1–${Math.min(DEFAULT_FORMAT_BATCH_SIZE, selectedCandidates.length)}`
+        batchIndex: startFromBatch + 1,
+        totalBatches,
+        startItem: initialResults.length + 1,
+        endItem: Math.min(initialResults.length + DEFAULT_FORMAT_BATCH_SIZE, candidatesToRun.length),
+        totalItems: candidatesToRun.length,
+        completedItems: initialResults.length,
+        message: `Batch ${startFromBatch + 1}/${totalBatches} · กำลังเตรียมข้อมูล...`
       })
 
       try {
         const outcome = await runQuestionFormatBatches({
-          candidates: selectedCandidates,
+          candidates: candidatesToRun,
           batchSize: DEFAULT_FORMAT_BATCH_SIZE,
+          startFromBatch,
+          initialResults,
           signal: controller.signal,
-          onBatchProgress: (info) => setRunProgress(info)
+          onBatchProgress: (info) => setRunProgress(info),
+          onStatus: (ev) => setStatusEvent(ev)
         })
 
         setRunOutcome(outcome)
@@ -258,8 +272,10 @@ export function useQuestionFormatter({
           .map((item) => item.id)
         setSelectedUpdateIds(safeIds)
 
-        if (outcome.results.length === 0 && outcome.stoppedByRateLimit) {
-          setRunError(outcome.rateLimitMessage)
+        if (outcome.results.length === 0 && (outcome.stoppedByRateLimit || outcome.status === 'error')) {
+          setRunError(outcome.rateLimitMessage || outcome.message)
+          setStep('setup')
+        } else if (outcome.results.length === 0 && outcome.aborted) {
           setStep('setup')
         } else {
           setStep('preview')
@@ -276,6 +292,30 @@ export function useQuestionFormatter({
         abortRef.current = null
       }
     })
+
+  const handleStartAiCheck = () =>
+    executeFormatterBatches({
+      candidatesToRun: selectedCandidates,
+      startFromBatch: 0,
+      initialResults: []
+    })
+
+  const handleResumeAiCheck = () => {
+    if (!runOutcome || runOutcome.completedBatches >= runOutcome.totalBatches) return
+    const candidatesToRun =
+      activeCandidatesSnapshot.length > 0 ? activeCandidatesSnapshot : selectedCandidates
+    return executeFormatterBatches({
+      candidatesToRun,
+      startFromBatch: runOutcome.completedBatches,
+      initialResults: runOutcome.results || []
+    })
+  }
+
+  const canResumeBatches = Boolean(
+    runOutcome &&
+      (runOutcome.status === 'partial' || runOutcome.status === 'cancelled') &&
+      runOutcome.completedBatches < runOutcome.totalBatches
+  )
 
   const handleStopAiCheck = () => {
     abortRef.current?.abort()
@@ -406,8 +446,11 @@ export function useQuestionFormatter({
     candidateSearch,
     setCandidateSearch,
     runProgress,
+    statusEvent,
     runError,
     runOutcome,
+    canResumeBatches,
+    isAiRunLocked: actionLock.isPending('formatter-ai-run'),
     selectedUpdateIds,
     saving,
     saveProgress,
@@ -423,6 +466,7 @@ export function useQuestionFormatter({
     handleSelectAllCandidates,
     handleClearAllCandidates,
     handleStartAiCheck,
+    handleResumeAiCheck,
     handleStopAiCheck,
     handleToggleUpdateSelect,
     handleSelectAllSafeUpdates,

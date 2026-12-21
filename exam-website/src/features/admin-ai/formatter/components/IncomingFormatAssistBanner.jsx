@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { getGeminiApiKey } from '../../../../shared/lib/geminiApiKey'
 import useAsyncActionLock from '../../../../shared/hooks/useAsyncActionLock'
 import {
@@ -11,6 +11,7 @@ import {
   detectFormatCandidates,
   verifyItemFormatIntegrity
 } from '../../../../shared/lib/questionFormatHelper'
+import AIStatusBanner from '../../shared/components/AIStatusBanner'
 import { runQuestionFormatBatches } from '../services/questionFormatAiService'
 import FormatterDiffPreview from './FormatterDiffPreview'
 
@@ -26,18 +27,25 @@ export default function IncomingFormatAssistBanner({
 }) {
   const [isRunning, setIsRunning] = useState(false)
   const [progress, setProgress] = useState(null)
+  const [statusEvent, setStatusEvent] = useState(null)
   const [errorMsg, setErrorMsg] = useState('')
   const [runResult, setRunResult] = useState(null)
   const [selectedIds, setSelectedIds] = useState([])
   const abortRef = useRef(null)
   const formatLock = useAsyncActionLock()
 
+  useEffect(() => {
+    return () => {
+      abortRef.current?.abort()
+    }
+  }, [])
+
   const prefilter = useMemo(
     () => detectFormatCandidates(questions, { scope: 'all', batchSize: DEFAULT_FORMAT_BATCH_SIZE }),
     [questions]
   )
 
-  const handleRunFormatCheck = () =>
+  const executeFormatCheck = ({ startFromBatch = 0, initialResults = [] } = {}) =>
     formatLock.runLocked('incoming-format', async () => {
       try {
         if (!getGeminiApiKey()) {
@@ -55,20 +63,26 @@ export default function IncomingFormatAssistBanner({
       abortRef.current = controller
       setIsRunning(true)
       setErrorMsg('')
-      setRunResult(null)
-      setSelectedIds([])
+      setStatusEvent(null)
+      if (startFromBatch === 0) {
+        setRunResult(null)
+        setSelectedIds([])
+      }
       setProgress({
-        batchIndex: 1,
+        batchIndex: startFromBatch + 1,
         totalBatches: prefilter.stats.estimatedBatches,
-        message: `Batch 1/${prefilter.stats.estimatedBatches} · กำลังเตรียมข้อมูล...`
+        message: `Batch ${startFromBatch + 1}/${prefilter.stats.estimatedBatches} · กำลังเตรียมข้อมูล...`
       })
 
       try {
         const outcome = await runQuestionFormatBatches({
           candidates: prefilter.candidates,
           batchSize: DEFAULT_FORMAT_BATCH_SIZE,
+          startFromBatch,
+          initialResults,
           signal: controller.signal,
-          onBatchProgress: (info) => setProgress(info)
+          onBatchProgress: (info) => setProgress(info),
+          onStatus: (ev) => setStatusEvent(ev)
         })
 
         setRunResult(outcome)
@@ -88,6 +102,22 @@ export default function IncomingFormatAssistBanner({
         abortRef.current = null
       }
     })
+
+  const handleRunFormatCheck = () => executeFormatCheck({ startFromBatch: 0, initialResults: [] })
+
+  const handleResumeFormatCheck = () => {
+    if (!runResult || runResult.completedBatches >= runResult.totalBatches) return
+    return executeFormatCheck({
+      startFromBatch: runResult.completedBatches,
+      initialResults: runResult.results || []
+    })
+  }
+
+  const canResume = Boolean(
+    runResult &&
+      (runResult.status === 'partial' || runResult.status === 'cancelled') &&
+      runResult.completedBatches < runResult.totalBatches
+  )
 
   const handleAbort = () => {
     abortRef.current?.abort()
@@ -195,7 +225,8 @@ export default function IncomingFormatAssistBanner({
                 <button
                   type="button"
                   onClick={handleRunFormatCheck}
-                  disabled={stats.candidateCount === 0}
+                  disabled={stats.candidateCount === 0 || formatLock.isPending('incoming-format')}
+                  aria-busy={formatLock.isPending('incoming-format')}
                   className="h-9 px-4 rounded-xl bg-indigo-600 hover:bg-indigo-700 disabled:opacity-45 text-white text-xs font-semibold transition-all duration-300 ease-premium active:scale-[0.98] cursor-pointer inline-flex items-center gap-1.5"
                 >
                   <SparklesIcon className="w-3.5 h-3.5" />
@@ -205,11 +236,36 @@ export default function IncomingFormatAssistBanner({
             </div>
           </div>
 
-          {isRunning && progress && (
-            <div className="rounded-xl border border-indigo-200/80 dark:border-indigo-500/25 bg-white/80 dark:bg-[#181818] px-3 py-2.5 text-xs text-indigo-800 dark:text-indigo-300 flex items-center justify-between gap-2">
-              <span className="font-semibold tabular-nums">{progress.message}</span>
-              <span className="animate-pulse font-medium">กำลังประมวลผล...</span>
-            </div>
+          {isRunning && (
+            <AIStatusBanner
+              status={
+                statusEvent || {
+                  phase: 'running',
+                  batchIndex: progress?.batchIndex,
+                  totalBatches: progress?.totalBatches,
+                  message: progress?.message || 'กำลังประมวลผล...'
+                }
+              }
+              onCancel={handleAbort}
+              cancelLabel="ยกเลิก"
+            />
+          )}
+
+          {!isRunning && canResume && (
+            <AIStatusBanner
+              status={
+                statusEvent || {
+                  phase: runResult.status === 'cancelled' ? 'cancelled' : 'paused_partial',
+                  model: runResult.modelUsed,
+                  batchIndex: runResult.stoppedAtBatch,
+                  totalBatches: runResult.totalBatches,
+                  message: runResult.message
+                }
+              }
+              onResume={handleResumeFormatCheck}
+              resumeDisabled={formatLock.isPending('incoming-format')}
+              resumeLabel={`ทำต่อจาก Batch ${runResult.completedBatches + 1}/${runResult.totalBatches}`}
+            />
           )}
 
           {errorMsg && (
