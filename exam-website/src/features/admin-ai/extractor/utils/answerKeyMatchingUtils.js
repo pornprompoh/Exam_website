@@ -66,7 +66,7 @@ function segmentIntoNumberedBlocks(entries, getNum, getSection, getPage) {
   return blocks
 }
 
-export function validateAndFormatPass1Question(rawItem) {
+export function validateAndFormatPass1Question(rawItem, passageByRef = null) {
   if (!rawItem || typeof rawItem !== 'object') {
     return { valid: false, reason: 'invalid_structure' }
   }
@@ -99,17 +99,29 @@ export function validateAndFormatPass1Question(rawItem) {
   const sourceQuestionNumber = normalizeSourceQuestionNumber(
     rawItem.source_question_number ?? rawItem.question_number ?? detectedNumber
   )
-  const sourceSection = String(rawItem.source_section ?? rawItem.section ?? '').trim()
+  const setLabel = String(rawItem.set_label ?? '').trim() || null
+  const sourceSection = String(rawItem.source_section ?? rawItem.section ?? setLabel ?? '').trim()
   const sourcePage =
     Number.isInteger(Number(rawItem.source_page)) && Number(rawItem.source_page) > 0
       ? Number(rawItem.source_page)
       : null
 
+  const rawPassageRef = rawItem.passage_ref ? String(rawItem.passage_ref).trim() : null
+  const passagePayload =
+    rawPassageRef && passageByRef instanceof Map ? passageByRef.get(rawPassageRef) || null : null
+  const passageOrder =
+    passagePayload && Number.isInteger(Number(rawItem.passage_order)) && Number(rawItem.passage_order) > 0
+      ? Number(rawItem.passage_order)
+      : null
+  const blankLabel = rawItem.blank_label ? String(rawItem.blank_label).trim() : null
+  const needsReview = rawItem.needs_review === true
+
   let bookAnswer = null
   const hasExplicitInline =
-    rawItem.has_inline_answer === true ||
-    rawItem.answer_source === 'document' ||
-    (rawItem.book_answer !== undefined && rawItem.book_answer !== null && rawItem.book_answer !== '')
+    !needsReview &&
+    (rawItem.has_inline_answer === true ||
+      rawItem.answer_source === 'document' ||
+      (rawItem.book_answer !== undefined && rawItem.book_answer !== null && rawItem.book_answer !== ''))
 
   if (hasExplicitInline) {
     const rawBookAns = rawItem.book_answer ?? rawItem.inline_answer_index ?? rawItem.correct_option
@@ -158,6 +170,12 @@ export function validateAndFormatPass1Question(rawItem) {
       answer_status: 'pending_answer',
       shuffle_options,
       is_options_randomized,
+      passage_ref: passagePayload ? passagePayload.ref : null,
+      passage_payload: passagePayload || null,
+      passage_order: passageOrder,
+      blank_label: blankLabel,
+      set_label: setLabel || passagePayload?.set_label || null,
+      needs_review: needsReview,
       source_question_number: sourceQuestionNumber || null,
       source_section: sourceSection || null,
       source_page: sourcePage,

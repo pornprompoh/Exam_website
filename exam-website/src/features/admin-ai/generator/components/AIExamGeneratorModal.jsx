@@ -28,6 +28,8 @@ export default function AIExamGeneratorModal({
   const [difficulty, setDifficulty] = useState('balanced')
   const [language, setLanguage] = useState('th_tech')
   const [distributionMode, setDistributionMode] = useState('importance')
+  const [questionFormat, setQuestionFormat] = useState('standalone')
+  const [passages, setPassages] = useState([])
   const [questions, setQuestions] = useState([])
   const [step, setStep] = useState('setup')
   const [isGenerating, setIsGenerating] = useState(false)
@@ -74,7 +76,7 @@ export default function AIExamGeneratorModal({
       setGenerationProgress({ step: 1, message: 'กำลังอ่านและสกัดข้อความจากเอกสาร (PDF/TXT)...' })
       setIsGenerating(true)
       try {
-        const generated = await generateExamQuestions({
+        const result = await generateExamQuestions({
           files,
           questionCount,
           categoryName: selectedCategoryName,
@@ -83,11 +85,15 @@ export default function AIExamGeneratorModal({
           difficulty,
           language,
           distributionMode,
+          questionFormat,
           onProgress: (progressStep, message) => setGenerationProgress({ step: progressStep, message })
         })
+        const generated = Array.isArray(result) ? result : result.questions || []
+        const generatedPassages = Array.isArray(result) ? [] : result.passages || []
         if (generated.length === 0) {
           throw new Error('ข้อสอบที่สร้างซ้ำกับคลังเดิมหรือซ้ำกันเอง จึงถูกตัดออกทั้งหมด กรุณาปรับคำแนะนำหรือใช้เอกสารอื่นแล้วลองใหม่')
         }
+        setPassages(generatedPassages)
         setQuestions(generated)
         setStep('review')
       } catch (error) {
@@ -133,6 +139,7 @@ export default function AIExamGeneratorModal({
         const insertedCount = await saveGeneratedQuestions({
           categoryId: selectedCategory,
           questions,
+          passages,
           currentUserId
         })
         notify('success', 'นำเข้าสำเร็จ', `บันทึกข้อสอบ ${insertedCount} ข้อเรียบร้อยแล้ว`)
@@ -152,11 +159,13 @@ export default function AIExamGeneratorModal({
       return
     }
     setFiles([])
+    setPassages([])
     setQuestions([])
     setPromptHint('')
     setDifficulty('balanced')
     setLanguage('th_tech')
     setDistributionMode('importance')
+    setQuestionFormat('standalone')
     setStep('setup')
     setGenerationProgress({ step: 1, message: 'กำลังอ่านและสกัดข้อความจากเอกสาร (PDF/TXT)...' })
     setGenerationError('')
@@ -242,6 +251,7 @@ export default function AIExamGeneratorModal({
               difficulty={difficulty}
               language={language}
               distributionMode={distributionMode}
+              questionFormat={questionFormat}
               filesLength={files.length}
               promptHint={promptHint}
               promptPresets={GENERATOR_PROMPT_PRESETS}
@@ -250,6 +260,7 @@ export default function AIExamGeneratorModal({
               onDifficultyChange={setDifficulty}
               onLanguageChange={setLanguage}
               onDistributionChange={setDistributionMode}
+              onQuestionFormatChange={setQuestionFormat}
               onPromptHintChange={setPromptHint}
             />
           </form>

@@ -4,6 +4,7 @@ import EmptyState from '../../../shared/components/EmptyState'
 import BatchActionBar from '../../../shared/components/BatchActionBar'
 import { SmoothLoadingBoundary } from '../../../shared/components/SmoothFade'
 import {
+  BookOpenIcon,
   CheckCircleIcon,
   EditIcon,
   FlagIcon,
@@ -37,7 +38,10 @@ export default function QuestionList({
   onBulkStatus,
   onBulkDelete,
   onBulkMove,
-  categories = []
+  categories = [],
+  passagesById = null,
+  passageQuestionCounts = null,
+  onFilterByPassage = null
 }) {
   const [targetMoveCat, setTargetMoveCat] = useState('')
   const [showMoveDropdown, setShowMoveDropdown] = useState(false)
@@ -199,6 +203,34 @@ export default function QuestionList({
                           >
                             <LockIcon className="w-3 h-3" />
                             <span>ล็อกลำดับชอยส์</span>
+                          </span>
+                        )}
+
+                        {q.passage_id && (
+                          <button
+                            type="button"
+                            onClick={() => onFilterByPassage?.(q.passage_id)}
+                            title="คลิกเพื่อกรองดูข้อย่อยทั้งหมดในบทความนี้"
+                            className="inline-flex items-center gap-1 text-xs font-semibold px-2 py-0.5 rounded-md bg-indigo-50 hover:bg-indigo-100 dark:bg-indigo-500/15 dark:hover:bg-indigo-500/25 text-indigo-700 dark:text-indigo-300 border border-indigo-200 dark:border-indigo-500/35 transition-colors cursor-pointer"
+                          >
+                            <BookOpenIcon className="w-3 h-3" />
+                            <span className="truncate max-w-40">
+                              {passagesById?.get(q.passage_id)?.title || 'ชุดบทความ'}
+                            </span>
+                            {q.passage_order && (
+                              <span className="font-mono tabular-nums">
+                                • ข้อ {q.passage_order}
+                                {passageQuestionCounts?.get(q.passage_id)
+                                  ? `/${passageQuestionCounts.get(q.passage_id)}`
+                                  : ''}
+                              </span>
+                            )}
+                          </button>
+                        )}
+
+                        {q.blank_label && (
+                          <span className="inline-flex items-center text-[11px] font-mono font-semibold px-1.5 py-0.5 rounded-md bg-zinc-100 dark:bg-[#242424] text-zinc-700 dark:text-zinc-300 border border-zinc-200 dark:border-[#323232]">
+                            ช่องว่าง {q.blank_label}
                           </span>
                         )}
                       </div>

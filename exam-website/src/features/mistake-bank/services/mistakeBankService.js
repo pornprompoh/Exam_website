@@ -1,7 +1,31 @@
 import { supabase } from '../../../shared/lib/supabase'
 import { fetchAllPaginated, fetchByIdsInBatches } from '../../../shared/lib/supabasePagination'
+import { isMissingPassageSchemaError } from '../../../shared/lib/passageHelper'
+import { fetchPassagesByIds } from '../../admin-questions/services/passageService'
 
 const MISTAKE_SELECT = `
+  id,
+  question_id,
+  user_answer,
+  is_resolved,
+  created_at,
+  questions (
+    id,
+    question_text,
+    options,
+    correct_option,
+    explanation,
+    image_url,
+    explanation_image_url,
+    category_id,
+    passage_id,
+    passage_order,
+    blank_label,
+    categories ( name )
+  )
+`
+
+const LEGACY_MISTAKE_SELECT = `
   id,
   question_id,
   user_answer,
@@ -46,37 +70,65 @@ export async function fetchUnresolvedMistakes() {
     return { mistakes: [], categories: [] }
   }
 
-  let rawMistakes
-  if (wrongQuestionIds) {
-    rawMistakes = await fetchByIdsInBatches('mistake_bank', MISTAKE_SELECT, wrongQuestionIds, {
-      batchSize: 250,
-      idColumn: 'question_id',
-      orderColumn: 'id',
-      applyFilters: (q) => q.eq('user_id', session.user.id).eq('is_resolved', false)
-    })
-  } else {
-    rawMistakes = await fetchAllPaginated(
+  const loadMistakeRows = async (selectExpr) => {
+    if (wrongQuestionIds) {
+      return fetchByIdsInBatches('mistake_bank', selectExpr, wrongQuestionIds, {
+        batchSize: 250,
+        idColumn: 'question_id',
+        orderColumn: 'id',
+        applyFilters: (q) => q.eq('user_id', session.user.id).eq('is_resolved', false)
+      })
+    }
+    return fetchAllPaginated(
       (client) =>
         client
           .from('mistake_bank')
-          .select(MISTAKE_SELECT)
+          .select(selectExpr)
           .eq('user_id', session.user.id)
           .eq('is_resolved', false),
       { pageSize: 1000, orderColumn: 'id' }
     )
   }
 
+  let rawMistakes
+  try {
+    rawMistakes = await loadMistakeRows(MISTAKE_SELECT)
+  } catch (error) {
+    if (!isMissingPassageSchemaError(error)) throw error
+    rawMistakes = await loadMistakeRows(LEGACY_MISTAKE_SELECT)
+  }
+
   const validMistakes = rawMistakes
     .filter((item) => item.questions !== null)
     .sort((a, b) => new Date(b.created_at || 0).getTime() - new Date(a.created_at || 0).getTime())
 
+  // Batch fetch passages for passage-linked mistakes
+  const uniquePassageIds = [...new Set(validMistakes.map((item) => item.questions?.passage_id).filter(Boolean))]
+  let passageById = new Map()
+  if (uniquePassageIds.length > 0) {
+    const { passages } = await fetchPassagesByIds(uniquePassageIds)
+    passageById = new Map(passages.map((p) => [p.id, p]))
+  }
+
+  const enrichedMistakes = validMistakes.map((item) => {
+    const pid = item.questions?.passage_id
+    if (!pid) return item
+    return {
+      ...item,
+      questions: {
+        ...item.questions,
+        passage: passageById.get(pid) || null
+      }
+    }
+  })
+
   const categoryMap = {}
-  validMistakes.forEach((item) => {
+  enrichedMistakes.forEach((item) => {
     if (item.questions?.categories) categoryMap[item.questions.category_id] = item.questions.categories.name
   })
   const categories = Object.entries(categoryMap).map(([id, name]) => ({ id, name }))
 
-  return { mistakes: validMistakes, categories }
+  return { mistakes: enrichedMistakes, categories }
 }
 
 export async function markMistakeResolved(item) {

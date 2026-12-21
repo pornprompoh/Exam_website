@@ -24,6 +24,8 @@ STRICT PASS 1 RULES:
 9. PLAIN-TEXT MATH & TEXT TABLES ONLY: Convert math formulas and text-based tables into clean Unicode plain text (², ³, ×, ÷, √, ≤, ≥, ≠, π, °). NEVER output raw LaTeX (\\frac, \\sqrt, $$, $) or Markdown pipe tables.
 10. BOUNDARY CONTINUITY: If the very last question on the last page is cut off mid-question or missing its options because it continues on the next page, DO NOT emit a broken question — put the unfinished trailing text in "incomplete_tail_text".
 11. OPTION ORDER LOCK: Set "shuffle_options": false whenever any extracted option means all/none of the above or references another option by letter/number (e.g., ถูกทุกข้อ, ข้อ ก และ ข ถูก, Both A and B); otherwise set "shuffle_options": true.
+12. SHARED PASSAGES (TOKEN-SAVING): Whenever multiple questions share a reading passage, cloze text (diary/email/article), or continuous dialogue, output that text ONCE inside "passages" with a unique local "ref" (e.g. "p1"), "title", "set_label", "passage_type" ("reading", "cloze", or "conversation"), "directions", and "passage_text" (preserving \\n). Link each child question via "passage_ref": "p1", "passage_order": 1, 2, 3..., and "blank_label". For standalone questions, set "passage_ref": null, "passage_order": null, "blank_label": null.
+13. LOCAL BLANK NUMBERING & MULTI-SET SAFETY: For "cloze" or "conversation" passages, renumber blanks locally per passage as (1), (2), (3)... inside "passage_text" and set the matching "blank_label" (e.g. "(1)") on each child question so blanks never collide across sets. If a file has multiple sets that reset question numbering (e.g. Set A / Set B / ชุดที่ 1 / ชุด A), always populate "set_label" (and matching "source_section") on passages, questions, and answer keys so answer keys never cross-match across sets. If an inline answer or key is missing, smudged, crossed out, or ambiguous, set "needs_review": true and do not guess.
 
 Return ONLY valid JSON matching the exact schema, with no Markdown fences or extra prose.`
 
@@ -83,14 +85,29 @@ export function buildPass1ChunkPrompt({
     'Return ONLY a single JSON object with this exact structure:',
     `{
   "last_detected_section": "ชื่อบทหรือชุดข้อสอบล่าสุดที่พบในรอบนี้ (หากไม่มีใหม่ให้คงค่าเดิม)",
+  "passages": [
+    {
+      "ref": "p1",
+      "title": "Passage 1 หรือ Diary หรือ Conversation 1 (ถ้าไม่มีให้ใส่ null)",
+      "set_label": null,
+      "passage_type": "reading หรือ cloze หรือ conversation",
+      "directions": "คำชี้แจงเฉพาะชุดถ้ามี (ถ้าไม่มีให้ใส่ null)",
+      "passage_text": "เนื้อหาบทความหรือบทสนทนาเต็ม (พิมพ์ครั้งเดียว คงการขึ้นบรรทัดใหม่ \\n, สำหรับ cloze ใช้เลขท้องถิ่น (1), (2), ...)"
+    }
+  ],
   "questions": [
     {
       "source_question_number": "1",
       "source_section": "ชุดที่ 1 หรือชื่อบท (ถ้าไม่มีใส่ค่าว่าง)",
+      "set_label": null,
       "source_page": ${minPage},
+      "passage_ref": null,
+      "passage_order": null,
+      "blank_label": null,
       "question_text": "ข้อความโจทย์ตามต้นฉบับ (ตัดเลขข้อหน้าโจทย์แล้ว, สูตรเป็น Unicode Plain Text)",
       "options": ["ตัวเลือก 1 (ตัด ก./A./1. แล้ว)", "ตัวเลือก 2", "ตัวเลือก 3", "ตัวเลือก 4"],
       "shuffle_options": true,
+      "needs_review": false,
       "has_inline_answer": false,
       "book_answer": null,
       "book_answer_label": "",

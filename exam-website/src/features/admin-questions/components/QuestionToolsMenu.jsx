@@ -1,5 +1,6 @@
 import {
   AlignTextIcon,
+  BookOpenIcon,
   ChevronDownIcon,
   FileExtractIcon,
   LockIcon,
@@ -23,6 +24,7 @@ export default function QuestionToolsMenu({
   onOpenAuditor,
   onOpenFormatter,
   onOpenOptionLockScanner,
+  onOpenPassageManager,
   onOpenBulkImport
 }) {
   return (
@@ -144,6 +146,28 @@ export default function QuestionToolsMenu({
               </div>
               <p className="text-xs text-zinc-500 dark:text-zinc-400 mt-0.5">
                 ตรวจหาข้อถูกทุกข้อ/อ้างอิงชอยส์ด้วย Regex ฝั่งเบราว์เซอร์
+              </p>
+            </div>
+          </button>
+
+          <button
+            type="button"
+            role="menuitem"
+            onClick={onOpenPassageManager}
+            className="w-full px-3 py-2.5 rounded-lg text-left hover:bg-zinc-100 dark:hover:bg-[#272727] transition-colors duration-300 cursor-pointer flex items-start gap-3"
+          >
+            <BookOpenIcon className="w-4 h-4 text-indigo-600 dark:text-indigo-400 mt-0.5 shrink-0" />
+            <div className="min-w-0 flex-1">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-sm font-semibold text-zinc-900 dark:text-zinc-100">
+                  จัดการบทความ & รวมข้อเก่า
+                </span>
+                <span className="px-1.5 py-0.5 rounded-md bg-emerald-50 dark:bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 text-[11px] font-semibold">
+                  0 Token
+                </span>
+              </div>
+              <p className="text-xs text-zinc-500 dark:text-zinc-400 mt-0.5">
+                แก้ไขบทความครั้งเดียวครบทุกข้อ หรือสแกนรวมข้อเก่าที่ซ้ำบทความ
               </p>
             </div>
           </button>

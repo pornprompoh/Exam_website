@@ -154,6 +154,8 @@ export default function AIExamExtractorModal({
             liteModel={extractor.liteModel}
             pagesPerBatchInput={extractor.pagesPerBatchInput}
             onPagesPerBatchChange={extractor.setPagesPerBatchInput}
+            enablePageOverlap={extractor.enablePageOverlap}
+            onEnablePageOverlapChange={extractor.setEnablePageOverlap}
             startPageInput={extractor.startPageInput}
             onStartPageChange={extractor.setStartPageInput}
             endPageInput={extractor.endPageInput}

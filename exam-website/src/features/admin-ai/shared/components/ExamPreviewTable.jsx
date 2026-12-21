@@ -3,6 +3,7 @@ import { getGeminiModelLabel } from '../../../../shared/lib/geminiModels'
 import ConfirmModal from '../../../../shared/components/ConfirmModal'
 import {
   AlertTriangleIcon,
+  BookOpenIcon,
   CheckCircleIcon,
   EditIcon,
   LockIcon,
@@ -15,6 +16,7 @@ import {
   getQuestionShuffleOptions,
   isQuestionOptionLocked
 } from '../../../../shared/lib/optionLockHelper'
+import { PASSAGE_TYPE_LABEL_MAP } from '../../../../shared/lib/passageHelper'
 
 function createDraft(question) {
   const shuffleOptions = getQuestionShuffleOptions(question)
@@ -175,20 +177,77 @@ export default function ExamPreviewTable({
             : null
         const isOptionLocked = isQuestionOptionLocked(item)
         const lockAnalysis = analyzeOptionLock(displayedQuestion.options)
+        const passageObj = item.passage_payload?.passage_text ? item.passage_payload : null
+        const passageGroupKey = passageObj
+          ? `${item.set_label || passageObj.set_label || ''}::${item.passage_ref || passageObj.content_hash || passageObj.title || ''}`
+          : ''
+        const prevItem = index > 0 ? questions[index - 1] : null
+        const prevPassageObj = prevItem?.passage_payload?.passage_text ? prevItem.passage_payload : null
+        const prevGroupKey = prevPassageObj
+          ? `${prevItem.set_label || prevPassageObj.set_label || ''}::${prevItem.passage_ref || prevPassageObj.content_hash || prevPassageObj.title || ''}`
+          : ''
+        const showPassageHeader = Boolean(passageObj && passageGroupKey !== prevGroupKey)
+        let passageGroupSize = 0
+        if (showPassageHeader) {
+          for (let j = index; j < questions.length; j += 1) {
+            const p = questions[j]?.passage_payload?.passage_text ? questions[j].passage_payload : null
+            const k = p ? `${questions[j].set_label || p.set_label || ''}::${questions[j].passage_ref || p.content_hash || p.title || ''}` : ''
+            if (k === passageGroupKey) passageGroupSize += 1
+            else break
+          }
+        }
 
         return (
-          <article
-            key={itemKey}
-            className={`space-y-3.5 rounded-2xl border p-4 transition-colors duration-300 ${
-              isEditing
-                ? 'border-indigo-500 bg-white dark:bg-[#181818] ring-2 ring-indigo-500/20'
-                : status === 'ai_overridden' && showExtractionMeta
-                  ? 'border-amber-300 dark:border-amber-500/40 bg-amber-50/35 dark:bg-[#131209]'
-                  : isSelected
-                    ? 'border-indigo-500 bg-indigo-50/40 dark:bg-indigo-500/10'
-                    : 'border-zinc-200 dark:border-[#272727] bg-white dark:bg-[#181818]'
-            }`}
-          >
+          <div key={itemKey} className="space-y-2.5">
+            {showPassageHeader && (
+              <section className="rounded-2xl border border-indigo-200/90 dark:border-indigo-500/35 bg-indigo-50/60 dark:bg-indigo-500/10 p-4 space-y-2.5">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex flex-wrap items-center gap-1.5 min-w-0">
+                    <span className="inline-flex items-center gap-1.5 text-xs font-bold text-indigo-800 dark:text-indigo-200">
+                      <BookOpenIcon className="w-4 h-4 text-indigo-600 dark:text-indigo-400" />
+                      <span>{passageObj.title || 'บทความประกอบชุดข้อสอบ'}</span>
+                    </span>
+                    <span className="rounded-md border border-indigo-200 dark:border-indigo-500/35 bg-white dark:bg-[#181818] px-2 py-0.5 text-[11px] font-semibold text-indigo-700 dark:text-indigo-300">
+                      {PASSAGE_TYPE_LABEL_MAP[passageObj.passage_type] || 'บทความ'}
+                    </span>
+                    {(item.set_label || passageObj.set_label) && (
+                      <span className="rounded-md border border-zinc-200 dark:border-[#313131] bg-white dark:bg-[#181818] px-2 py-0.5 text-[11px] font-semibold text-zinc-700 dark:text-zinc-200">
+                        {item.set_label || passageObj.set_label}
+                      </span>
+                    )}
+                  </div>
+                  <span className="text-[11px] font-semibold text-indigo-700 dark:text-indigo-300 tabular-nums">
+                    {passageGroupSize} ข้อย่อยในชุดนี้
+                  </span>
+                </div>
+
+                {passageObj.directions && (
+                  <p className="text-xs italic text-zinc-600 dark:text-zinc-300 whitespace-pre-line break-words">
+                    {passageObj.directions}
+                  </p>
+                )}
+
+                <div className="rounded-xl border border-indigo-200/70 dark:border-indigo-500/25 bg-white dark:bg-[#181818] p-3.5 max-h-56 overflow-y-auto scrollbar-auto-fade">
+                  <p className="text-xs sm:text-sm leading-relaxed text-zinc-800 dark:text-zinc-200 whitespace-pre-line break-words [overflow-wrap:anywhere]">
+                    {passageObj.passage_text}
+                  </p>
+                </div>
+              </section>
+            )}
+
+            <article
+              className={`space-y-3.5 rounded-2xl border p-4 transition-colors duration-300 ${
+                passageObj ? 'sm:ml-4 border-l-4 border-l-indigo-400 dark:border-l-indigo-500/70 ' : ''
+              }${
+                isEditing
+                  ? 'border-indigo-500 bg-white dark:bg-[#181818] ring-2 ring-indigo-500/20'
+                  : status === 'ai_overridden' && showExtractionMeta
+                    ? 'border-amber-300 dark:border-amber-500/40 bg-amber-50/35 dark:bg-[#131209]'
+                    : isSelected
+                      ? 'border-indigo-500 bg-indigo-50/40 dark:bg-indigo-500/10'
+                      : 'border-zinc-200 dark:border-[#272727] bg-white dark:bg-[#181818]'
+              }`}
+            >
             <header className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex flex-wrap items-center gap-1.5 min-w-0">
                 {selectable && item.id && (
@@ -222,6 +281,16 @@ export default function ExamPreviewTable({
                   </span>
                 )}
                 {showExtractionMeta && renderAnswerStatusBadge(item)}
+                {item.blank_label && (
+                  <span className="inline-flex items-center rounded-md border border-indigo-200 dark:border-indigo-500/35 bg-indigo-50 dark:bg-indigo-500/15 px-2 py-0.5 text-xs font-mono font-semibold text-indigo-700 dark:text-indigo-300">
+                    ช่องว่าง {item.blank_label}
+                  </span>
+                )}
+                {item.set_label && !passageObj && (
+                  <span className="inline-flex items-center rounded-md border border-zinc-200 dark:border-[#313131] bg-zinc-100 dark:bg-[#1F1F1F] px-2 py-0.5 text-xs font-medium text-zinc-700 dark:text-zinc-300">
+                    {item.set_label}
+                  </span>
+                )}
                 {isOptionLocked && (
                   <span
                     className="inline-flex items-center gap-1 rounded-md border border-amber-300 dark:border-amber-500/40 bg-amber-50 dark:bg-amber-500/15 px-2 py-0.5 text-xs font-semibold text-amber-800 dark:text-amber-300"
@@ -488,7 +557,8 @@ export default function ExamPreviewTable({
                 )}
               </>
             )}
-          </article>
+            </article>
+          </div>
         )
       })}
       <ConfirmModal

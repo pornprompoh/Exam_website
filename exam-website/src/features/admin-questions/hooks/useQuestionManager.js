@@ -22,6 +22,7 @@ import {
   getQuestionManagerSession,
   toggleQuestionActiveStatus
 } from '../services/questionService'
+import { fetchCategoryPassages, fetchPassageQuestionCounts } from '../services/passageService'
 
 export function useQuestionManager() {
   const navigate = useNavigate()
@@ -60,6 +61,12 @@ export function useQuestionManager() {
   const [auditorInitialTab, setAuditorInitialTab] = useState('scan')
   const [showAIFormatterModal, setShowAIFormatterModal] = useState(false)
   const [showOptionLockScannerModal, setShowOptionLockScannerModal] = useState(false)
+  const [showPassageManagerModal, setShowPassageManagerModal] = useState(false)
+  const [passageManagerInitialTab, setPassageManagerInitialTab] = useState('list')
+  const [passages, setPassages] = useState([])
+  const [passageQuestionCounts, setPassageQuestionCounts] = useState(() => new Map())
+  const [passageSchemaMissing, setPassageSchemaMissing] = useState(false)
+  const [passageFilter, setPassageFilter] = useState('all')
   const [flaggedCounts, setFlaggedCounts] = useState({ categoryFlagged: 0, totalFlagged: 0 })
   const [showAIKeyRequired, setShowAIKeyRequired] = useState(false)
   const [isFormOpen, setIsFormOpen] = useState(false)
@@ -119,6 +126,26 @@ export function useQuestionManager() {
     setFlaggedCounts(counts)
   }
 
+  const refreshPassages = async (catId) => {
+    if (!catId) {
+      setPassages([])
+      setPassageQuestionCounts(new Map())
+      return
+    }
+    try {
+      const [{ passages: rows, schemaMissing }, countMap] = await Promise.all([
+        fetchCategoryPassages(catId),
+        fetchPassageQuestionCounts(catId)
+      ])
+      setPassages(rows)
+      setPassageQuestionCounts(countMap)
+      setPassageSchemaMissing(schemaMissing)
+    } catch {
+      setPassages([])
+      setPassageQuestionCounts(new Map())
+    }
+  }
+
   const refreshStagingCount = async (catId, role = userRole) => {
     if (!catId || role !== 'admin') {
       setStagingCount(0)
@@ -172,6 +199,12 @@ export function useQuestionManager() {
     setShowOptionLockScannerModal(true)
   }
 
+  const handleOpenPassageManager = (initialTab = 'list') => {
+    setShowToolsMenu(false)
+    setPassageManagerInitialTab(initialTab)
+    setShowPassageManagerModal(true)
+  }
+
   const handleOpenAIExtractor = (initialTab = 'extract') => {
     setShowToolsMenu(false)
     if (userRole !== 'admin') {
@@ -214,7 +247,14 @@ export function useQuestionManager() {
       }
     })
 
-  async function fetchQuestions(catId, page = currentPage, order = sortOrder, role = userRole, userId = currentUserId) {
+  async function fetchQuestions(
+    catId,
+    page = currentPage,
+    order = sortOrder,
+    role = userRole,
+    userId = currentUserId,
+    nextPassageFilter = passageFilter
+  ) {
     if (!catId) return
     const requestSeq = ++questionsFetchSeqRef.current
     setLoading(true)
@@ -223,6 +263,7 @@ export function useQuestionManager() {
         categoryId: catId,
         page,
         sortOrder: order,
+        passageFilter: nextPassageFilter,
         role,
         userId
       })
@@ -231,7 +272,7 @@ export function useQuestionManager() {
       if (data.length === 0 && page > 1) {
         const prevPage = page - 1
         setCurrentPage(prevPage)
-        return fetchQuestions(catId, prevPage, order, role, userId)
+        return fetchQuestions(catId, prevPage, order, role, userId, nextPassageFilter)
       }
 
       setQuestions(data)
@@ -265,7 +306,9 @@ export function useQuestionManager() {
           if (validCats.length > 0) {
             setSelectedCat(validCats[0].id)
             setCurrentPage(1)
-            fetchQuestions(validCats[0].id, 1, 'asc', sessionInfo.role, sessionInfo.userId)
+            setPassageFilter('all')
+            fetchQuestions(validCats[0].id, 1, 'asc', sessionInfo.role, sessionInfo.userId, 'all')
+            refreshPassages(validCats[0].id)
             refreshStagingCount(validCats[0].id, sessionInfo.role)
             refreshFlaggedCounts(validCats[0].id)
           } else {
@@ -321,16 +364,27 @@ export function useQuestionManager() {
   const handleCategoryChange = (newCatId) => {
     setSelectedCat(newCatId)
     setCurrentPage(1)
+    setPassageFilter('all')
     setPageJumpInput('')
     setQuestionJumpInput('')
     setHighlightedNum(null)
     setEditingQuestion(null)
     setIsFormOpen(false)
     setSelectedIds([])
-    fetchQuestions(newCatId, 1, sortOrder)
+    fetchQuestions(newCatId, 1, sortOrder, userRole, currentUserId, 'all')
+    refreshPassages(newCatId)
     refreshStagingCount(newCatId, userRole)
     refreshFlaggedCounts(newCatId)
   }
+
+  const handlePassageFilterChange = (nextFilter) => {
+    setPassageFilter(nextFilter)
+    setCurrentPage(1)
+    setSelectedIds([])
+    fetchQuestions(selectedCat, 1, sortOrder, userRole, currentUserId, nextFilter)
+  }
+
+  const passagesById = useMemo(() => new Map(passages.map((p) => [p.id, p])), [passages])
 
   const handleGroupFilterChange = (nextGroup) => {
     if (nextGroup === selectedGroupFilter) return
@@ -562,6 +616,16 @@ export function useQuestionManager() {
     setShowAIFormatterModal,
     showOptionLockScannerModal,
     setShowOptionLockScannerModal,
+    showPassageManagerModal,
+    setShowPassageManagerModal,
+    passageManagerInitialTab,
+    passages,
+    passagesById,
+    passageQuestionCounts,
+    passageSchemaMissing,
+    passageFilter,
+    handlePassageFilterChange,
+    refreshPassages,
     flaggedCounts,
     showAIKeyRequired,
     setShowAIKeyRequired,
@@ -589,6 +653,7 @@ export function useQuestionManager() {
     handleOpenAIAuditor,
     handleOpenAIFormatter,
     handleOpenOptionLockScanner,
+    handleOpenPassageManager,
     handleOpenAIExtractor,
     handleConfirmClearCategoryDrafts,
     handleCategoryChange,

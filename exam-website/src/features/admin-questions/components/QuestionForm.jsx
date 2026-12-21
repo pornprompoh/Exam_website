@@ -1,15 +1,27 @@
 /* eslint-disable react-hooks/set-state-in-effect, react-hooks/immutability */
 import { useState, useEffect, useMemo } from 'react'
-import { AlertTriangleIcon, CloseIcon, LockIcon, PlusIcon } from '../../../shared/components/AdminIcons'
+import {
+  AlertTriangleIcon,
+  BookOpenIcon,
+  CloseIcon,
+  EditIcon,
+  LockIcon,
+  PlusIcon
+} from '../../../shared/components/AdminIcons'
 import useAsyncActionLock from '../../../shared/hooks/useAsyncActionLock'
 import { looksLikeCode, normalizeNewlines } from '../../../shared/lib/questionFormatHelper'
 import { analyzeOptionLock, getQuestionShuffleOptions } from '../../../shared/lib/optionLockHelper'
+import { PASSAGE_TYPES, PASSAGE_TYPE_LABEL_MAP } from '../../../shared/lib/passageHelper'
+import { createPassage, updatePassage } from '../services/passageService'
 import { saveQuestionWithImages } from '../services/questionService'
 
 export default function QuestionForm({
   selectedCat,
   currentUserId,
   editingQuestion,
+  passages = [],
+  passageSchemaMissing = false,
+  onPassagesChanged,
   onCancelEdit,
   onSaveSuccess,
   showModal
@@ -20,6 +32,17 @@ export default function QuestionForm({
   const [explanation, setExplanation] = useState('')
   const [isRandomized, setIsRandomized] = useState(true)
   const [isActive, setIsActive] = useState(true)
+  const [passageId, setPassageId] = useState('')
+  const [passageOrder, setPassageOrder] = useState('')
+  const [blankLabel, setBlankLabel] = useState('')
+  const [inlinePassageMode, setInlinePassageMode] = useState(null) // null | 'create' | 'edit'
+  const [inlinePassageForm, setInlinePassageForm] = useState({
+    title: '',
+    passageType: 'reading',
+    directions: '',
+    passageText: '',
+    setLabel: ''
+  })
   const [imageFile, setImageFile] = useState(null)
   const [expImageFile, setExpImageFile] = useState(null)
   const [existingImageUrl, setExistingImageUrl] = useState(null)
@@ -35,6 +58,10 @@ export default function QuestionForm({
       setExplanation(editingQuestion.explanation || '')
       setIsRandomized(getQuestionShuffleOptions(editingQuestion))
       setIsActive(editingQuestion.is_active ?? true)
+      setPassageId(editingQuestion.passage_id || '')
+      setPassageOrder(editingQuestion.passage_order ? String(editingQuestion.passage_order) : '')
+      setBlankLabel(editingQuestion.blank_label || '')
+      setInlinePassageMode(null)
       setExistingImageUrl(editingQuestion.image_url)
       setExistingExpImageUrl(editingQuestion.explanation_image_url)
       setImageFile(null)
@@ -51,6 +78,10 @@ export default function QuestionForm({
     setExplanation('')
     setIsRandomized(true)
     setIsActive(true)
+    setPassageId('')
+    setPassageOrder('')
+    setBlankLabel('')
+    setInlinePassageMode(null)
     setExistingImageUrl(null)
     setExistingExpImageUrl(null)
     setImageFile(null)
@@ -102,6 +133,9 @@ export default function QuestionForm({
           explanation: normalizedExplanation,
           isRandomized,
           isActive,
+          passageId: passageId || null,
+          passageOrder: passageOrder ? Number(passageOrder) : null,
+          blankLabel: blankLabel.trim() || null,
           imageFile,
           expImageFile,
           existingImageUrl,
@@ -126,6 +160,58 @@ export default function QuestionForm({
   }
 
   const lockAnalysis = useMemo(() => analyzeOptionLock(options), [options])
+  const selectedPassage = useMemo(
+    () => passages.find((p) => p.id === passageId) || null,
+    [passages, passageId]
+  )
+
+  const handleOpenInlineCreatePassage = () => {
+    setInlinePassageForm({
+      title: `Passage ${passages.length + 1}`,
+      passageType: 'reading',
+      directions: '',
+      passageText: '',
+      setLabel: ''
+    })
+    setInlinePassageMode('create')
+  }
+
+  const handleOpenInlineEditPassage = () => {
+    if (!selectedPassage) return
+    setInlinePassageForm({
+      title: selectedPassage.title || '',
+      passageType: selectedPassage.passage_type || 'reading',
+      directions: selectedPassage.directions || '',
+      passageText: selectedPassage.passage_text || '',
+      setLabel: selectedPassage.set_label || ''
+    })
+    setInlinePassageMode('edit')
+  }
+
+  const handleSaveInlinePassage = () =>
+    submitLock.runLocked('inline-passage', async () => {
+      if (!inlinePassageForm.passageText.trim()) {
+        return showModal('warning', 'ข้อมูลไม่ครบ', 'กรุณากรอกเนื้อหาบทความก่อนบันทึก')
+      }
+      try {
+        if (inlinePassageMode === 'create') {
+          const created = await createPassage({
+            categoryId: selectedCat,
+            ...inlinePassageForm
+          })
+          setPassageId(created.id)
+          if (!passageOrder) setPassageOrder('1')
+          setInlinePassageMode(null)
+          onPassagesChanged?.()
+        } else if (inlinePassageMode === 'edit' && selectedPassage) {
+          await updatePassage(selectedPassage.id, inlinePassageForm)
+          setInlinePassageMode(null)
+          onPassagesChanged?.()
+        }
+      } catch (err) {
+        showModal('danger', 'บันทึกบทความไม่สำเร็จ', err.message)
+      }
+    })
 
   const fieldClass =
     'w-full px-3.5 py-2.5 bg-zinc-50 dark:bg-[#1F1F1F] border border-zinc-200 dark:border-[#272727] rounded-xl text-sm text-zinc-900 dark:text-zinc-100 placeholder:text-zinc-400 dark:placeholder:text-zinc-500 focus:outline-none focus:ring-2 focus:ring-indigo-500 transition-colors duration-300'
@@ -238,6 +324,165 @@ export default function QuestionForm({
         <p className="text-xs text-zinc-500 dark:text-zinc-400">
           คลิกปุ่มวงกลมหน้าตัวเลือกเพื่อกำหนดเป็นคำตอบที่ถูกต้อง
         </p>
+      </div>
+
+      <div className="pt-5 border-t border-zinc-200 dark:border-[#272727] space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <label
+            htmlFor="question-passage-select"
+            className="text-xs font-semibold text-zinc-700 dark:text-zinc-300 inline-flex items-center gap-1.5"
+          >
+            <BookOpenIcon className="w-3.5 h-3.5 text-indigo-600 dark:text-indigo-400" />
+            <span>บทความประกอบ (ไม่บังคับ)</span>
+          </label>
+
+          {!passageSchemaMissing && (
+            <div className="flex items-center gap-2">
+              {selectedPassage && (
+                <button
+                  type="button"
+                  onClick={handleOpenInlineEditPassage}
+                  className="text-xs font-semibold text-zinc-600 hover:text-zinc-900 dark:text-zinc-300 dark:hover:text-zinc-100 inline-flex items-center gap-1 cursor-pointer"
+                >
+                  <EditIcon className="w-3 h-3" />
+                  <span>แก้ไขบทความนี้</span>
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={handleOpenInlineCreatePassage}
+                className="text-xs font-semibold text-indigo-600 hover:text-indigo-700 dark:text-indigo-400 dark:hover:text-indigo-300 inline-flex items-center gap-1 cursor-pointer"
+              >
+                <PlusIcon className="w-3 h-3" />
+                <span>สร้างบทความใหม่</span>
+              </button>
+            </div>
+          )}
+        </div>
+
+        <select
+          id="question-passage-select"
+          value={passageId}
+          disabled={passageSchemaMissing}
+          onChange={(e) => {
+            const nextId = e.target.value
+            setPassageId(nextId)
+            setInlinePassageMode(null)
+            if (!nextId) {
+              setPassageOrder('')
+              setBlankLabel('')
+            }
+          }}
+          className={`${fieldClass} cursor-pointer disabled:opacity-50`}
+        >
+          <option value="">ไม่ผูกบทความ (ข้อสอบเดี่ยว)</option>
+          {passages.map((p) => (
+            <option key={p.id} value={p.id}>
+              {p.title || 'บทความไม่มีชื่อ'} ({PASSAGE_TYPE_LABEL_MAP[p.passage_type] || 'บทความ'})
+              {p.set_label ? ` · ${p.set_label}` : ''}
+            </option>
+          ))}
+        </select>
+
+        {passageId && (
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <label className="space-y-1">
+              <span className="block text-xs font-medium text-zinc-600 dark:text-zinc-400">
+                ลำดับข้อในชุดบทความ (1, 2, 3...)
+              </span>
+              <input
+                type="number"
+                min={1}
+                value={passageOrder}
+                onChange={(e) => setPassageOrder(e.target.value)}
+                placeholder="เช่น 1"
+                className={fieldClass}
+              />
+            </label>
+            <label className="space-y-1">
+              <span className="block text-xs font-medium text-zinc-600 dark:text-zinc-400">
+                ป้ายช่องว่าง (Cloze/Conversation)
+              </span>
+              <input
+                type="text"
+                value={blankLabel}
+                onChange={(e) => setBlankLabel(e.target.value)}
+                placeholder="เช่น (1), (2)"
+                className={fieldClass}
+              />
+            </label>
+          </div>
+        )}
+
+        {inlinePassageMode && (
+          <div className="rounded-xl border border-indigo-200 dark:border-indigo-500/35 bg-indigo-50/40 dark:bg-indigo-500/10 p-3.5 space-y-2.5">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-xs font-bold text-indigo-900 dark:text-indigo-200">
+                {inlinePassageMode === 'create'
+                  ? 'สร้างบทความใหม่ในหมวดนี้'
+                  : 'แก้ไขบทความ (มีผลกับทุกข้อย่อยที่ผูกไว้)'}
+              </span>
+              <button
+                type="button"
+                onClick={() => setInlinePassageMode(null)}
+                className="text-xs text-zinc-500 hover:text-zinc-900 dark:hover:text-zinc-200 cursor-pointer"
+              >
+                ปิด
+              </button>
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+              <input
+                type="text"
+                value={inlinePassageForm.title}
+                onChange={(e) => setInlinePassageForm((s) => ({ ...s, title: e.target.value }))}
+                placeholder="ชื่อบทความ (เช่น Passage 1)"
+                className="h-9 px-3 rounded-lg border border-zinc-200 dark:border-[#313131] bg-white dark:bg-[#181818] text-xs text-zinc-900 dark:text-zinc-100"
+              />
+              <select
+                value={inlinePassageForm.passageType}
+                onChange={(e) => setInlinePassageForm((s) => ({ ...s, passageType: e.target.value }))}
+                className="h-9 px-3 rounded-lg border border-zinc-200 dark:border-[#313131] bg-white dark:bg-[#181818] text-xs text-zinc-900 dark:text-zinc-100"
+              >
+                {PASSAGE_TYPES.map((t) => (
+                  <option key={t.key} value={t.key}>
+                    {t.label}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <input
+              type="text"
+              value={inlinePassageForm.directions}
+              onChange={(e) => setInlinePassageForm((s) => ({ ...s, directions: e.target.value }))}
+              placeholder="คำชี้แจงเฉพาะชุด (ไม่บังคับ)"
+              className="w-full h-9 px-3 rounded-lg border border-zinc-200 dark:border-[#313131] bg-white dark:bg-[#181818] text-xs text-zinc-900 dark:text-zinc-100"
+            />
+            <textarea
+              rows={4}
+              value={inlinePassageForm.passageText}
+              onChange={(e) => setInlinePassageForm((s) => ({ ...s, passageText: e.target.value }))}
+              placeholder="เนื้อหาบทความเต็ม..."
+              className="w-full p-2.5 rounded-lg border border-zinc-200 dark:border-[#313131] bg-white dark:bg-[#181818] text-xs leading-relaxed text-zinc-900 dark:text-zinc-100 resize-y"
+            />
+            <div className="flex justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setInlinePassageMode(null)}
+                className="h-8 px-3 rounded-lg bg-zinc-200 dark:bg-[#272727] text-xs font-semibold text-zinc-700 dark:text-zinc-200 cursor-pointer"
+              >
+                ยกเลิก
+              </button>
+              <button
+                type="button"
+                disabled={submitLock.isPending('inline-passage')}
+                onClick={handleSaveInlinePassage}
+                className="h-8 px-3.5 rounded-lg bg-indigo-600 hover:bg-indigo-700 disabled:opacity-50 text-white text-xs font-semibold cursor-pointer"
+              >
+                {submitLock.isPending('inline-passage') ? 'กำลังบันทึก...' : 'บันทึกบทความ'}
+              </button>
+            </div>
+          </div>
+        )}
       </div>
 
       <div className="pt-5 border-t border-zinc-200 dark:border-[#272727]">

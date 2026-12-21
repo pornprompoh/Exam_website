@@ -3,6 +3,12 @@ import { CheckCircleIcon } from '../../../shared/components/AdminIcons'
 import { ButtonSpinner } from '../../../shared/components/SmoothFade'
 
 const NAV_CHUNK_SIZE = 100
+const PASSAGE_ACCENT_DOTS = [
+  'bg-amber-400',
+  'bg-emerald-400',
+  'bg-sky-400',
+  'bg-fuchsia-400'
+]
 
 function GridIcon({ className = 'w-4 h-4' }) {
   return (
@@ -22,6 +28,7 @@ export default function ExamNavigator({
   examPhase,
   answeredCount,
   saving = false,
+  fullWidth = false,
   onSelectQuestion,
   onSubmitExam
 }) {
@@ -70,10 +77,11 @@ export default function ExamNavigator({
   const sliceStart = activeChunk * NAV_CHUNK_SIZE
   const sliceEnd = Math.min(totalQuestions, sliceStart + NAV_CHUNK_SIZE)
   const visibleQuestions = questions.slice(sliceStart, sliceEnd)
+  const hasAnyPassages = useMemo(() => questions.some((q) => Boolean(q?.passage_id)), [questions])
 
   return (
-    <aside className="lg:col-span-1 order-2">
-      <div className="bg-white dark:bg-[#181818] p-5 rounded-2xl border border-zinc-200 dark:border-[#272727] sticky top-24 space-y-4 transition-colors duration-300">
+    <aside className={fullWidth ? 'w-full' : 'lg:col-span-1 order-2'}>
+      <div className={`bg-white dark:bg-[#181818] p-5 rounded-2xl border border-zinc-200 dark:border-[#272727] ${fullWidth ? '' : 'sticky top-24'} space-y-4 transition-colors duration-300`}>
         <div className="flex items-center justify-between pb-3 border-b border-zinc-100 dark:border-[#272727]">
           <h2 className="text-xs font-semibold text-zinc-900 dark:text-zinc-100 flex items-center gap-2">
             <GridIcon className="w-4 h-4 text-indigo-600 dark:text-indigo-400" />
@@ -123,10 +131,24 @@ export default function ExamNavigator({
           </div>
         )}
 
-        <div className="grid grid-cols-5 sm:grid-cols-6 lg:grid-cols-5 gap-1.5 max-h-64 sm:max-h-72 lg:max-h-80 overflow-y-auto p-1">
+        <div
+          className={`grid ${
+            fullWidth
+              ? 'grid-cols-5 sm:grid-cols-10 lg:grid-cols-12 xl:grid-cols-15'
+              : 'grid-cols-5 sm:grid-cols-6 lg:grid-cols-5'
+          } gap-1.5 max-h-64 sm:max-h-72 lg:max-h-80 overflow-y-auto scrollbar-auto-fade p-1`}
+        >
           {visibleQuestions.map((question, offset) => {
             const globalIdx = sliceStart + offset
             const isAnswered = userAnswers[question.id] !== undefined
+            const isPassageItem = Boolean(question.passage_id)
+            const passageDotCls = isPassageItem
+              ? PASSAGE_ACCENT_DOTS[(question.blockIndex || 0) % PASSAGE_ACCENT_DOTS.length]
+              : ''
+            const passageTooltip = isPassageItem
+              ? `ข้อ ${globalIdx + 1} · ${question.passage?.title || 'ชุดบทความ'} (ข้อ ${question.itemInBlock || 1}/${question.blockTotal || 1})`
+              : `ข้อที่ ${globalIdx + 1}`
+
             let btnStyle =
               'bg-zinc-100 dark:bg-[#1F1F1F] text-zinc-600 dark:text-zinc-400 hover:bg-zinc-200 dark:hover:bg-[#272727] border border-zinc-200/80 dark:border-[#272727] font-medium'
 
@@ -152,12 +174,19 @@ export default function ExamNavigator({
               <button
                 type="button"
                 key={question.id}
-                aria-label={`ไปยังข้อที่ ${globalIdx + 1}`}
+                title={passageTooltip}
+                aria-label={`ไปยัง${passageTooltip}`}
                 aria-current={currentIdx === globalIdx ? 'true' : undefined}
                 onClick={() => onSelectQuestion(globalIdx)}
-                className={`h-9 rounded-lg text-xs font-mono tabular-nums transition-all duration-300 ease-premium cursor-pointer flex items-center justify-center ${btnStyle}`}
+                className={`relative h-9 rounded-lg text-xs font-mono tabular-nums transition-all duration-300 ease-premium cursor-pointer flex items-center justify-center ${btnStyle}`}
               >
-                {globalIdx + 1}
+                {isPassageItem && (
+                  <span
+                    aria-hidden="true"
+                    className={`absolute top-1 right-1 w-1.5 h-1.5 rounded-full ${passageDotCls}`}
+                  />
+                )}
+                <span>{globalIdx + 1}</span>
               </button>
             )
           })}
@@ -192,6 +221,12 @@ export default function ExamNavigator({
                 <span className="w-3 h-3 rounded-sm bg-zinc-100 dark:bg-[#1F1F1F] border border-zinc-300 dark:border-[#313131] inline-block shrink-0" />
                 <span>ยังไม่ได้ทำ</span>
               </div>
+              {hasAnyPassages && (
+                <div className="flex items-center gap-2">
+                  <span className="w-2.5 h-2.5 rounded-full bg-amber-400 inline-block shrink-0 ml-0.5" />
+                  <span>จุดสีมุมขวาบน = ข้อในชุดบทความเดียวกัน</span>
+                </div>
+              )}
             </>
           ) : (
             <>

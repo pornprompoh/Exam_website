@@ -29,6 +29,7 @@ export default function useExamSession(categoryId) {
   const [startProgressText, setStartProgressText] = useState('')
 
   const [questions, setQuestions] = useState([])
+  const [blockAdjustNotice, setBlockAdjustNotice] = useState('')
   const [currentIdx, setCurrentIdx] = useState(0)
   const [userAnswers, setUserAnswers] = useState({})
   const [flaggedIds, setFlaggedIds] = useState([])
@@ -219,6 +220,7 @@ export default function useExamSession(categoryId) {
             : 0
 
         setQuestions(restoredQuestions)
+        setBlockAdjustNotice('')
         setUserAnswers(restoredAnswers)
         setFlaggedIds((pendingAutosave.flaggedIds || []).filter((id) => validQuestionMap.has(id)))
         setCurrentIdx(restoredIdx)
@@ -273,12 +275,13 @@ export default function useExamSession(categoryId) {
       setStartProgressText('กำลังดึงรายการข้อสอบทั้งหมดเพื่อสุ่มจากทั้งคลัง...')
 
       try {
-        const prepared = await fetchSmartRandomizedQuestions({
+        const result = await fetchSmartRandomizedQuestions({
           categoryId: categoryId.trim(),
           requestedCount: finalCount,
           maxBankCount: maxQ,
           onProgressText: setStartProgressText
         })
+        const prepared = Array.isArray(result) ? result : result.questions || []
 
         if (prepared.length === 0) {
           showNotice({
@@ -291,6 +294,11 @@ export default function useExamSession(categoryId) {
         }
 
         setQuestions(prepared)
+        setBlockAdjustNotice(
+          !Array.isArray(result) && result.adjustedByPassageGrouping
+            ? `จัดชุดข้อสอบจริง ${result.actualCount.toLocaleString()} ข้อ (จากเป้าหมาย ${result.requestedCount.toLocaleString()} ข้อ) เพื่อรักษาชุดบทความให้ครบไม่ตัดครึ่งชุด`
+            : ''
+        )
         setUserAnswers({})
         setFlaggedIds([])
         setCurrentIdx(0)
@@ -430,6 +438,8 @@ export default function useExamSession(categoryId) {
     setCustomTimeInput,
     pendingAutosave,
     questions,
+    blockAdjustNotice,
+    dismissBlockAdjustNotice: () => setBlockAdjustNotice(''),
     currentIdx,
     setCurrentIdx,
     userAnswers,

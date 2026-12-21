@@ -1,10 +1,8 @@
 import { supabase } from '../../../../shared/lib/supabase'
 import { getGeminiApiKey } from '../../../../shared/lib/geminiApiKey'
 import { DEFAULT_GEMINI_MODEL, getGeminiModel } from '../../../../shared/lib/geminiModels'
-import {
-  getQuestionShuffleOptions,
-  isMissingShuffleOptionsColumnError
-} from '../../../../shared/lib/optionLockHelper'
+import { getQuestionShuffleOptions } from '../../../../shared/lib/optionLockHelper'
+import { insertPassagesAndQuestions } from '../../../admin-questions/services/passageService'
 import { extractFileText, validateFileCount } from '../../shared/utils/pdfPipelineUtils'
 import {
   DIFFICULTY_DIRECTIVES,
@@ -14,6 +12,7 @@ import {
 } from '../prompts/examGeneratorPrompt'
 import {
   isNearlyIdentical,
+  normalizeGeneratedPassage,
   normalizeGeneratedQuestion,
   normalizeQuestionText,
   parseGeneratorJsonResponse
@@ -43,6 +42,7 @@ export async function generateExamQuestions({
   difficulty = 'balanced',
   language = 'th_tech',
   distributionMode = 'importance',
+  questionFormat = 'standalone',
   onProgress
 }) {
   const apiKey = getGeminiApiKey()
@@ -99,7 +99,8 @@ export async function generateExamQuestions({
     quotas,
     promptHint,
     existingQuestionTexts,
-    sourceParts
+    sourceParts,
+    questionFormat
   })
 
   await waitForProgressTransition()
@@ -137,12 +138,25 @@ export async function generateExamQuestions({
   const generatedText = payload?.candidates?.[0]?.content?.parts?.[0]?.text
   if (!generatedText) throw new Error('AI ไม่ส่งผลลัพธ์ข้อสอบกลับมา')
 
-  const normalizedQuestions = parseGeneratorJsonResponse(generatedText).map(normalizeGeneratedQuestion)
+  const parsedPayload = parseGeneratorJsonResponse(generatedText)
+  const normalizedPassages = parsedPayload.passages
+    .map((raw, idx) => normalizeGeneratedPassage(raw, idx))
+    .filter(Boolean)
+  const passageByRef = new Map(normalizedPassages.map((p) => [p.ref, p]))
+
+  const normalizedQuestions = parsedPayload.questions.map((item, idx) =>
+    normalizeGeneratedQuestion(item, idx, passageByRef)
+  )
   const acceptedQuestions = []
   const acceptedNormalizedQuestions = []
 
   for (const question of normalizedQuestions) {
-    const normalizedQuestion = normalizeQuestionText(question.question_text)
+    // For passage-bound cloze questions, include blank_label + passage_ref in dedup signature
+    // so short stems like "เลือกคำตอบที่เหมาะกับช่องว่าง (1)" and "(2)" aren't treated as duplicates!
+    const dedupSource = question.passage_ref
+      ? `${question.passage_ref}|${question.blank_label || ''}|${question.question_text}`
+      : question.question_text
+    const normalizedQuestion = normalizeQuestionText(dedupSource)
     if (
       [...comparedQuestionTexts, ...acceptedNormalizedQuestions].some((previousQuestion) =>
         isNearlyIdentical(normalizedQuestion, previousQuestion)
@@ -154,15 +168,44 @@ export async function generateExamQuestions({
     acceptedNormalizedQuestions.push(normalizedQuestion)
   }
 
+  // Assign contiguous fallback passage_order for accepted items in each passage
+  const orderCounterByRef = new Map()
+  const finalQuestions = acceptedQuestions.map((q) => {
+    if (!q.passage_ref) return q
+    const nextOrder = q.passage_order || (orderCounterByRef.get(q.passage_ref) || 0) + 1
+    orderCounterByRef.set(q.passage_ref, Math.max(nextOrder, orderCounterByRef.get(q.passage_ref) || 0))
+    return { ...q, passage_order: nextOrder }
+  })
+
+  const usedRefs = new Set(finalQuestions.map((q) => q.passage_ref).filter(Boolean))
+  const finalPassages = normalizedPassages.filter((p) => usedRefs.has(p.ref))
+
   onProgress?.(4, 'กำลังตรวจสอบโครงสร้าง JSON และจัดเรียงตาราง...')
   await waitForProgressTransition()
-  return acceptedQuestions
+  return {
+    passages: finalPassages,
+    questions: finalQuestions
+  }
 }
 
-export async function saveGeneratedQuestions({ categoryId, questions, currentUserId }) {
-  const payload = questions.map((item) => {
+export async function saveGeneratedQuestions({ categoryId, questions, passages = [], currentUserId }) {
+  const usedPassageMap = new Map()
+  for (const p of passages || []) {
+    if (p?.ref && p?.passage_text) usedPassageMap.set(p.ref, p)
+  }
+  for (const q of questions || []) {
+    if (q?.passage_ref && q?.passage_payload && !usedPassageMap.has(q.passage_ref)) {
+      usedPassageMap.set(q.passage_ref, q.passage_payload)
+    }
+  }
+
+  const referencedRefs = new Set(questions.map((q) => q.passage_ref).filter(Boolean))
+  const passagesToSave = [...usedPassageMap.values()].filter((p) => referencedRefs.has(p.ref))
+
+  const questionRows = questions.map((item) => {
     const shuffleOptions = getQuestionShuffleOptions(item)
     return {
+      _passage_ref: item.passage_ref || null,
       category_id: categoryId,
       question_text: item.question_text.trim(),
       options: item.options.map((option) => option.trim()),
@@ -170,25 +213,20 @@ export async function saveGeneratedQuestions({ categoryId, questions, currentUse
       explanation: item.explanation.trim() || null,
       shuffle_options: shuffleOptions,
       is_options_randomized: shuffleOptions,
+      passage_id: null,
+      passage_order: item.passage_ref ? item.passage_order || null : null,
+      blank_label: item.blank_label ? String(item.blank_label).trim() : null,
       image_url: null,
       explanation_image_url: null,
       is_active: true,
       created_by: currentUserId || null
     }
   })
-  const { error } = await supabase.from('questions').insert(payload)
-  if (error) {
-    if (isMissingShuffleOptionsColumnError(error)) {
-      const legacyPayload = payload.map((row) => {
-        const nextRow = { ...row }
-        delete nextRow.shuffle_options
-        return nextRow
-      })
-      const { error: retryError } = await supabase.from('questions').insert(legacyPayload)
-      if (retryError) throw retryError
-      return legacyPayload.length
-    }
-    throw error
-  }
-  return payload.length
+
+  const { insertedQuestionsCount } = await insertPassagesAndQuestions({
+    categoryId,
+    passages: passagesToSave,
+    questionRows
+  })
+  return insertedQuestionsCount
 }

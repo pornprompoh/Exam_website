@@ -5,6 +5,13 @@ import {
   getTableExactCount,
   runInBatches
 } from '../../../shared/lib/supabasePagination'
+import {
+  annotateExamBlockMetadata,
+  buildQuestionBlocks,
+  isMissingPassageSchemaError,
+  shuffleExamBlocks
+} from '../../../shared/lib/passageHelper'
+import { fetchPassagesByIds } from '../../admin-questions/services/passageService'
 import { prepareQuestionWithChoiceOrder, shuffleArray } from '../utils/examShuffleUtils'
 
 export async function getExamSetupMeta(categoryId) {
@@ -23,15 +30,23 @@ export async function fetchQuestionsForAutosaveResume(pendingAutosave, onProgres
     onProgress
   })
 
+  const uniquePassageIds = [...new Set(fetchedRows.map((row) => row.passage_id).filter(Boolean))]
+  const { passages } = await fetchPassagesByIds(uniquePassageIds)
+  const passageById = new Map(passages.map((p) => [p.id, p]))
+
   const rowById = new Map(fetchedRows.map((row) => [row.id, row]))
   const restoredQuestions = []
   for (const qId of pendingAutosave.questionIds) {
     const row = rowById.get(qId)
     if (!row) continue
     const savedOrder = pendingAutosave.choiceOrders?.[qId] || null
-    restoredQuestions.push(prepareQuestionWithChoiceOrder(row, savedOrder))
+    const prepared = prepareQuestionWithChoiceOrder(row, savedOrder)
+    restoredQuestions.push({
+      ...prepared,
+      passage: row.passage_id ? passageById.get(row.passage_id) || null : null
+    })
   }
-  return restoredQuestions
+  return annotateExamBlockMetadata(restoredQuestions)
 }
 
 export async function fetchSmartRandomizedQuestions({
@@ -40,28 +55,59 @@ export async function fetchSmartRandomizedQuestions({
   maxBankCount,
   onProgressText
 }) {
-  const allIdRows = await fetchAllPaginated(
-    (client) =>
-      client
-        .from('questions')
-        .select('id')
-        .eq('category_id', categoryId)
-        .eq('is_active', true),
-    {
-      pageSize: 1000,
-      orderColumn: 'id',
-      onProgress: ({ fetchedCount }) => {
-        if (maxBankCount > 1000) {
-          onProgressText?.(
-            `กำลังรวบรวมข้อสอบจากทั้งคลัง (${fetchedCount.toLocaleString()} / ${maxBankCount.toLocaleString()} ข้อ)...`
-          )
+  let allIdRows
+  try {
+    allIdRows = await fetchAllPaginated(
+      (client) =>
+        client
+          .from('questions')
+          .select('id, passage_id, passage_order')
+          .eq('category_id', categoryId)
+          .eq('is_active', true),
+      {
+        pageSize: 1000,
+        orderColumn: 'id',
+        onProgress: ({ fetchedCount }) => {
+          if (maxBankCount > 1000) {
+            onProgressText?.(
+              `กำลังรวบรวมข้อสอบจากทั้งคลัง (${fetchedCount.toLocaleString()} / ${maxBankCount.toLocaleString()} ข้อ)...`
+            )
+          }
         }
       }
-    }
-  )
+    )
+  } catch (error) {
+    if (!isMissingPassageSchemaError(error)) throw error
+    allIdRows = await fetchAllPaginated(
+      (client) =>
+        client
+          .from('questions')
+          .select('id')
+          .eq('category_id', categoryId)
+          .eq('is_active', true),
+      {
+        pageSize: 1000,
+        orderColumn: 'id',
+        onProgress: ({ fetchedCount }) => {
+          if (maxBankCount > 1000) {
+            onProgressText?.(
+              `กำลังรวบรวมข้อสอบจากทั้งคลัง (${fetchedCount.toLocaleString()} / ${maxBankCount.toLocaleString()} ข้อ)...`
+            )
+          }
+        }
+      }
+    )
+  }
 
   const allQuestionIds = allIdRows.map((r) => r.id)
-  if (allQuestionIds.length === 0) return []
+  if (allQuestionIds.length === 0) {
+    return {
+      questions: [],
+      actualCount: 0,
+      requestedCount: 0,
+      adjustedByPassageGrouping: false
+    }
+  }
 
   const allQuestionIdSet = new Set(allQuestionIds)
   const finalCount = Math.min(requestedCount, allQuestionIds.length)
@@ -108,34 +154,70 @@ export async function fetchSmartRandomizedQuestions({
     }
   }
 
-  const mistakePool = []
-  const unseenPool = []
-  const seenCorrectPool = []
+  // Group into indivisible passage blocks & standalone blocks
+  const allBlocks = buildQuestionBlocks(allIdRows)
 
-  for (const id of allQuestionIds) {
-    if (mistakeIdSet.has(id)) mistakePool.push(id)
-    else if (!seenIdSet.has(id)) unseenPool.push(id)
-    else seenCorrectPool.push(id)
+  const mistakeBlockPool = []
+  const unseenBlockPool = []
+  const seenCorrectBlockPool = []
+
+  for (const block of allBlocks) {
+    const hasMistake = block.items.some((item) => mistakeIdSet.has(item.id))
+    const hasUnseen = block.items.some((item) => !seenIdSet.has(item.id))
+    if (hasMistake) mistakeBlockPool.push(block)
+    else if (hasUnseen) unseenBlockPool.push(block)
+    else seenCorrectBlockPool.push(block)
   }
 
-  const selectedIds = []
+  const pickWholeBlocks = (pool, budget) => {
+    if (budget <= 0 || pool.length === 0) return { picked: [], count: 0 }
+    const shuffled = shuffleArray(pool)
+    const picked = []
+    let count = 0
+    for (const block of shuffled) {
+      if (count + block.items.length <= budget) {
+        picked.push(block)
+        count += block.items.length
+        if (count >= budget) break
+      }
+    }
+    return { picked, count }
+  }
+
+  const chosenBlocks = []
+  let chosenCount = 0
+
   const targetMistakeCount = Math.floor(finalCount * 0.2)
-  const shuffledMistakes = shuffleArray(mistakePool)
-  selectedIds.push(...shuffledMistakes.slice(0, Math.min(targetMistakeCount, shuffledMistakes.length)))
+  const mPicked = pickWholeBlocks(mistakeBlockPool, targetMistakeCount)
+  chosenBlocks.push(...mPicked.picked)
+  chosenCount += mPicked.count
 
-  const remainingForUnseen = finalCount - selectedIds.length
-  if (remainingForUnseen > 0) {
-    const shuffledUnseen = shuffleArray(unseenPool)
-    selectedIds.push(...shuffledUnseen.slice(0, Math.min(remainingForUnseen, shuffledUnseen.length)))
+  const uPicked = pickWholeBlocks(unseenBlockPool, finalCount - chosenCount)
+  chosenBlocks.push(...uPicked.picked)
+  chosenCount += uPicked.count
+
+  const sPicked = pickWholeBlocks(seenCorrectBlockPool, finalCount - chosenCount)
+  chosenBlocks.push(...sPicked.picked)
+  chosenCount += sPicked.count
+
+  // If remaining space can be filled by leftover blocks from mistakePool (not chosen due to 20% cap)
+  if (chosenCount < finalCount) {
+    const chosenKeys = new Set(chosenBlocks.map((b) => b.key))
+    const leftovers = allBlocks.filter((b) => !chosenKeys.has(b.key))
+    const extra = pickWholeBlocks(leftovers, finalCount - chosenCount)
+    chosenBlocks.push(...extra.picked)
   }
 
-  const remainingToFill = finalCount - selectedIds.length
-  if (remainingToFill > 0) {
-    const shuffledSeenCorrect = shuffleArray(seenCorrectPool)
-    selectedIds.push(...shuffledSeenCorrect.slice(0, Math.min(remainingToFill, shuffledSeenCorrect.length)))
+  // Edge case: entire bank consists of passages larger than `finalCount` -> pick 1 smallest passage block
+  if (chosenBlocks.length === 0 && allBlocks.length > 0) {
+    const fallbackResult = shuffleExamBlocks(allBlocks, finalCount)
+    chosenBlocks.push(...fallbackResult.blocks)
   }
 
-  const finalOrderedIds = shuffleArray(selectedIds)
+  // Shuffle ONLY the order of chosen blocks (never splits a passage, preserves passage_order inside each block)
+  const blockShuffleResult = shuffleExamBlocks(chosenBlocks, null)
+  const finalOrderedMeta = blockShuffleResult.questions
+  const finalOrderedIds = finalOrderedMeta.map((item) => item.id)
 
   onProgressText?.(
     finalOrderedIds.length > 400
@@ -154,14 +236,33 @@ export async function fetchSmartRandomizedQuestions({
     }
   })
 
+  // Batch fetch all referenced `question_passages` ONCE (zero per-question queries)
+  const uniquePassageIds = [...new Set(fetchedQuestions.map((q) => q.passage_id).filter(Boolean))]
+  const { passages } = await fetchPassagesByIds(uniquePassageIds)
+  const passageById = new Map(passages.map((p) => [p.id, p]))
+
   const questionById = new Map(fetchedQuestions.map((q) => [q.id, q]))
   const prepared = []
-  for (const id of finalOrderedIds) {
-    const q = questionById.get(id)
+  for (const meta of finalOrderedMeta) {
+    const q = questionById.get(meta.id)
     if (!q) continue
-    prepared.push(prepareQuestionWithChoiceOrder(q, null))
+    const preparedQ = prepareQuestionWithChoiceOrder(q, null)
+    prepared.push({
+      ...preparedQ,
+      passage: q.passage_id ? passageById.get(q.passage_id) || null : null,
+      blockIndex: meta.blockIndex,
+      blockType: meta.blockType,
+      itemInBlock: meta.itemInBlock,
+      blockTotal: meta.blockTotal
+    })
   }
-  return prepared
+
+  return {
+    questions: prepared,
+    actualCount: prepared.length,
+    requestedCount: finalCount,
+    adjustedByPassageGrouping: prepared.length !== finalCount
+  }
 }
 
 export async function submitExamResults({

@@ -1,5 +1,6 @@
 import { CheckCircleIcon, CloseIcon, InfoCircleIcon } from '../../../shared/components/AdminIcons'
 import { getExamTextWhitespaceClass } from '../../../shared/lib/questionFormatHelper'
+import { PassageReferenceAccordion } from './PassagePane'
 
 function LockIcon({ className = 'w-3.5 h-3.5' }) {
   return (
@@ -38,6 +39,10 @@ export default function ExamReviewCard({ question, questionNumber, totalQuestion
           </span>
         )}
       </div>
+
+      {question.passage && (
+        <PassageReferenceAccordion passage={question.passage} blankLabel={question.blank_label} />
+      )}
 
       <h3 className={`text-zinc-900 dark:text-zinc-100 font-semibold text-base sm:text-lg leading-[1.75] max-w-[68ch] ${getExamTextWhitespaceClass(question.question_text)} break-words [overflow-wrap:anywhere] min-w-0`}>
         {question.question_text}

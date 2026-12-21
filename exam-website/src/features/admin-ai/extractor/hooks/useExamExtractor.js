@@ -38,6 +38,7 @@ export function useExamExtractor({
   const [fileProfile, setFileProfile] = useState(null)
 
   const [pagesPerBatchInput, setPagesPerBatchInput] = useState('')
+  const [enablePageOverlap, setEnablePageOverlap] = useState(true)
   const [startPageInput, setStartPageInput] = useState('')
   const [endPageInput, setEndPageInput] = useState('')
   const [modelRoutingMode, setModelRoutingMode] = useState('hybrid')
@@ -307,6 +308,7 @@ export function useExamExtractor({
         categoryName: selectedCategoryName,
         currentUserId,
         pagesPerBatchOverride: parsedBatch,
+        enablePageOverlap,
         startPage: parsedStart,
         endPage: parsedEnd,
         modelRoutingMode,
@@ -674,6 +676,8 @@ export function useExamExtractor({
     handleResetCheckpoint,
     pagesPerBatchInput,
     setPagesPerBatchInput,
+    enablePageOverlap,
+    setEnablePageOverlap,
     startPageInput,
     setStartPageInput,
     endPageInput,

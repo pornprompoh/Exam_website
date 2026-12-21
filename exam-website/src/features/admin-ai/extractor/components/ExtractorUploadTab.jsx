@@ -30,6 +30,8 @@ export default function ExtractorUploadTab({
   liteModel,
   pagesPerBatchInput,
   onPagesPerBatchChange,
+  enablePageOverlap = true,
+  onEnablePageOverlapChange,
   startPageInput,
   onStartPageChange,
   endPageInput,
@@ -268,6 +270,22 @@ export default function ExtractorUploadTab({
             />
           </label>
         </div>
+
+        <label className="flex items-start gap-2.5 pt-2 border-t border-zinc-200/80 dark:border-[#2C2C2C] cursor-pointer">
+          <input
+            type="checkbox"
+            disabled={isExtracting}
+            checked={enablePageOverlap}
+            onChange={(e) => onEnablePageOverlapChange?.(e.target.checked)}
+            className="w-4 h-4 mt-0.5 accent-indigo-600 rounded cursor-pointer shrink-0"
+          />
+          <span className="text-xs text-zinc-600 dark:text-zinc-300 leading-relaxed">
+            <strong className="font-semibold text-zinc-900 dark:text-zinc-100">
+              ซ้อนทับ 1 หน้าต่อรอบ (1-Page Overlap)
+            </strong>{' '}
+            — ช่วยป้องกันบทความยาวหรือ Cloze Test ขาดกลางหน้า โดยระบบจะรวมบทความและตัดข้อซ้ำให้อัตโนมัติฝั่งเบราว์เซอร์ (0 Token)
+          </span>
+        </label>
       </div>
 
       <div className="flex flex-wrap items-center gap-2.5">

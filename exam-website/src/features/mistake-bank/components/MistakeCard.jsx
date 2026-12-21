@@ -1,5 +1,6 @@
 import { AlertTriangleIcon, CheckCircleIcon, CloseIcon, InfoCircleIcon } from '../../../shared/components/AdminIcons'
 import { getExamTextWhitespaceClass } from '../../../shared/lib/questionFormatHelper'
+import { PassageReferenceAccordion } from '../../exam/components/PassagePane'
 
 export default function MistakeCard({ item, index, onRequestResolve }) {
   const q = item.questions
@@ -32,6 +33,10 @@ export default function MistakeCard({ item, index, onRequestResolve }) {
       </div>
 
       <div className="p-5 sm:p-7 space-y-5 min-w-0">
+        {q.passage && (
+          <PassageReferenceAccordion passage={q.passage} blankLabel={q.blank_label} />
+        )}
+
         <h3 className={`text-zinc-900 dark:text-zinc-100 font-semibold text-base sm:text-lg leading-[1.75] max-w-[68ch] ${getExamTextWhitespaceClass(q.question_text)} break-words [overflow-wrap:anywhere] min-w-0`}>
           {q.question_text}
         </h3>

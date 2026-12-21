@@ -16,6 +16,11 @@ import {
   isAbortError
 } from '../../shared/utils/geminiClientUtils'
 import { normalizeForStrictExactMatch } from '../../shared/utils/examTextFormatUtils'
+import {
+  computePassageHash,
+  deduplicateExtractedPassages,
+  normalizePassageTextForCompare
+} from '../../../../shared/lib/passageHelper'
 import { parsePartialExtractionJson } from '../../shared/utils/partialJsonUtils'
 import { PASS1_SYSTEM_INSTRUCTION, buildPass1ChunkPrompt } from '../prompts/examExtractorPrompts'
 import { mergeIntoAnswerKeyPool, validateAndFormatPass1Question } from '../utils/answerKeyMatchingUtils'
@@ -29,7 +34,8 @@ import {
   applyPass2AnswerKeyMatches,
   fetchCategoryExactQuestionSet,
   fetchCategoryStagingCount,
-  insertStagingItems
+  insertStagingItems,
+  syncUpdatedStagingPassagePayload
 } from './stagingQuestionService'
 import { executeTwoStagePass3 } from './extractorPass3Service'
 
@@ -126,6 +132,7 @@ export async function runVerbatimExamExtraction({
   categoryName,
   currentUserId,
   pagesPerBatchOverride = null,
+  enablePageOverlap = true,
   startPage = null,
   endPage = null,
   modelRoutingMode = 'hybrid',
@@ -161,7 +168,9 @@ export async function runVerbatimExamExtraction({
   let lastSection = ''
   let answerKeyPool = []
   let escalationQueue = []
+  let canonicalPassages = []
   let currentPass = 1
+  const seenPassageQuestionKeys = new Set()
 
   const litePacer = createRpmPacer(MIN_LITE_RPM_SPACING_MS)
   const deepPacer = createRpmPacer(MIN_DEEP_RPM_SPACING_MS)
@@ -402,6 +411,34 @@ export async function runVerbatimExamExtraction({
           lastSection = parsed.last_detected_section
         }
 
+        // Deduplicate passages across batches (including 1-page overlap) & keep the longer complete text
+        let batchQuestions = parsed.questions
+        if (parsed.passages.length > 0 || canonicalPassages.length > 0) {
+          const prevTextLenByRef = new Map(canonicalPassages.map((p) => [p.ref, p.passage_text.length]))
+          const deduped = deduplicateExtractedPassages([
+            { passages: canonicalPassages, questions: [] },
+            { passages: parsed.passages, questions: parsed.questions }
+          ])
+          canonicalPassages = deduped.passages
+          batchQuestions = deduped.questions
+
+          // If an overlapping page completed a previously truncated passage, update already-saved staging items
+          for (const cp of canonicalPassages) {
+            const prevLen = prevTextLenByRef.get(cp.ref)
+            if (prevLen && cp.passage_text.length > prevLen) {
+              await syncUpdatedStagingPassagePayload({
+                categoryId,
+                fingerprint,
+                passageRef: cp.ref,
+                passagePayload: cp
+              }).catch(() => {
+                // Non-fatal if staging migration not applied
+              })
+            }
+          }
+        }
+        const passageByRef = new Map(canonicalPassages.map((p) => [p.ref, p]))
+
         if (parsed.partialRecovered || geminiResult.finishReason === 'MAX_TOKENS') {
           stats.partialRecoveries += 1
           if (!hasManualOverride && targetPagesPerBatch > 2) {
@@ -450,8 +487,9 @@ export async function runVerbatimExamExtraction({
         }
 
         const rowsToInsert = []
-        for (const rawQuestion of parsed.questions) {
-          const validation = validateAndFormatPass1Question(rawQuestion)
+        const orderCounterByRef = new Map()
+        for (const rawQuestion of batchQuestions) {
+          const validation = validateAndFormatPass1Question(rawQuestion, passageByRef)
           if (!validation.valid) {
             if (validation.reason === 'has_image') {
               stats.skippedImageQuestions += 1
@@ -477,19 +515,41 @@ export async function runVerbatimExamExtraction({
           const formatted = validation.question
           const strictKey = normalizeForStrictExactMatch(formatted.question_text)
 
-          if (existingExactSet.has(strictKey)) {
-            stats.duplicateExactMatch += 1
-            pushBounded(stats.duplicateItemsLog, {
-              source_question_number: formatted.source_question_number || '-',
-              source_page: formatted.source_page || chunkPages[0].pageNumber,
-              question_preview: formatted.question_text.slice(0, 120)
-            })
-            continue
+          if (formatted.passage_ref) {
+            const passageHash = formatted.passage_payload?.content_hash || computePassageHash(formatted.passage_payload?.passage_text || '')
+            const compositeKey = `${formatted.set_label || ''}|${passageHash}|${normalizePassageTextForCompare(formatted.blank_label || '')}|${strictKey}|${formatted.options.map((o) => normalizePassageTextForCompare(o)).join('|')}`
+            if (seenPassageQuestionKeys.has(compositeKey)) {
+              stats.duplicateExactMatch += 1
+              pushBounded(stats.duplicateItemsLog, {
+                source_question_number: formatted.source_question_number || '-',
+                source_page: formatted.source_page || chunkPages[0].pageNumber,
+                question_preview: formatted.question_text.slice(0, 120)
+              })
+              continue
+            }
+            seenPassageQuestionKeys.add(compositeKey)
+          } else {
+            if (existingExactSet.has(strictKey)) {
+              stats.duplicateExactMatch += 1
+              pushBounded(stats.duplicateItemsLog, {
+                source_question_number: formatted.source_question_number || '-',
+                source_page: formatted.source_page || chunkPages[0].pageNumber,
+                question_preview: formatted.question_text.slice(0, 120)
+              })
+              continue
+            }
+            existingExactSet.add(strictKey)
           }
 
-          existingExactSet.add(strictKey)
           if (formatted.book_answer !== null) {
             stats.inlineBookAnswersCount += 1
+          }
+
+          let resolvedPassageOrder = formatted.passage_order
+          if (formatted.passage_ref) {
+            const nextCount = (orderCounterByRef.get(formatted.passage_ref) || 0) + 1
+            resolvedPassageOrder = resolvedPassageOrder || nextCount
+            orderCounterByRef.set(formatted.passage_ref, Math.max(resolvedPassageOrder, nextCount))
           }
 
           rowsToInsert.push({
@@ -505,6 +565,11 @@ export async function runVerbatimExamExtraction({
             answer_status: 'pending_answer',
             shuffle_options: formatted.shuffle_options ?? true,
             is_options_randomized: formatted.is_options_randomized ?? true,
+            passage_ref: formatted.passage_ref || null,
+            passage_payload: formatted.passage_payload || null,
+            passage_order: resolvedPassageOrder || null,
+            blank_label: formatted.blank_label || null,
+            set_label: formatted.set_label || null,
             image_url: null,
             explanation_image_url: null,
             source_file_fingerprint: fingerprint,
@@ -551,6 +616,18 @@ export async function runVerbatimExamExtraction({
         lastCompletedPage = Math.max(lastCompletedPage, effectiveCompletedPage)
         pendingTailText = parsed.incomplete_tail_text || ''
         pendingTailPage = pendingTailText ? lastCompletedPage : null
+
+        // Optional 1-Page Overlap between batches for cross-page passages (only when batch >= 2 pages and more pages remain)
+        if (
+          enablePageOverlap &&
+          isPdf &&
+          chunkPages.length >= 2 &&
+          cursorPage <= clampedEnd &&
+          effectiveCompletedPage === chunkEndPage &&
+          targetPagesPerBatch >= 2
+        ) {
+          cursorPage = chunkEndPage
+        }
 
         const pass1Done = cursorPage > clampedEnd
         await saveExtractionCheckpoint({

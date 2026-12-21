@@ -8,8 +8,10 @@ import ExamSetupView from '../components/ExamSetupView'
 import ExamGuardModals from '../components/ExamGuardModals'
 import ExamHeader from '../components/ExamHeader'
 import QuestionCard from '../components/QuestionCard'
+import PassagePane from '../components/PassagePane'
 import ExamNavigator from '../components/ExamNavigator'
 import ExamReviewList from '../components/ExamReviewList'
+import { InfoCircleIcon } from '../../../shared/components/AdminIcons'
 
 export default function ExamSessionPage() {
   const { categoryId } = useParams()
@@ -151,35 +153,102 @@ export default function ExamSessionPage() {
           onGoHome={exam.goHome}
         />
       ) : (
-        <main className="max-w-6xl mx-auto px-4 sm:px-6 mt-6 sm:mt-8 grid grid-cols-1 lg:grid-cols-4 gap-6 min-w-0">
-          {currentQ && (
-            <QuestionCard
-              currentQ={currentQ}
-              currentIdx={exam.currentIdx}
-              questionsLength={exam.questions.length}
-              examPhase={exam.examPhase}
-              userAnswers={exam.userAnswers}
-              isLastQuestion={isLastQuestion}
-              isAllAnswered={isAllAnswered}
-              saving={exam.saving}
-              onSelectOption={exam.handleSelectOption}
-              onPrevious={() => exam.setCurrentIdx((prev) => Math.max(0, prev - 1))}
-              onNext={() => exam.setCurrentIdx((prev) => Math.min(exam.questions.length - 1, prev + 1))}
-              onSubmit={exam.handleRequestSubmit}
-            />
+        <div className="mt-5 sm:mt-7 space-y-4">
+          {exam.blockAdjustNotice && (
+            <div className="max-w-7xl mx-auto px-4 sm:px-6">
+              <div
+                role="status"
+                className="rounded-xl border border-indigo-200 dark:border-indigo-500/30 bg-indigo-50/80 dark:bg-indigo-500/10 px-4 py-2.5 text-xs text-indigo-900 dark:text-indigo-200 flex items-center justify-between gap-3"
+              >
+                <span className="flex items-center gap-2 min-w-0">
+                  <InfoCircleIcon className="w-4 h-4 text-indigo-600 dark:text-indigo-400 shrink-0" />
+                  <span>{exam.blockAdjustNotice}</span>
+                </span>
+                <button
+                  type="button"
+                  onClick={exam.dismissBlockAdjustNotice}
+                  className="text-xs font-semibold underline shrink-0 cursor-pointer"
+                >
+                  รับทราบ
+                </button>
+              </div>
+            </div>
           )}
 
-          <ExamNavigator
-            questions={exam.questions}
-            userAnswers={exam.userAnswers}
-            currentIdx={exam.currentIdx}
-            examPhase={exam.examPhase}
-            answeredCount={answeredCount}
-            saving={exam.saving}
-            onSelectQuestion={exam.setCurrentIdx}
-            onSubmitExam={exam.handleRequestSubmit}
-          />
-        </main>
+          {currentQ?.passage ? (
+            <main className="max-w-7xl mx-auto px-4 sm:px-6 space-y-6 min-w-0">
+              <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start min-w-0">
+                <div className="lg:col-span-5 min-w-0">
+                  <PassagePane
+                    passage={currentQ.passage}
+                    activeBlankLabel={currentQ.blank_label}
+                    itemInBlock={currentQ.itemInBlock || 1}
+                    blockTotal={currentQ.blockTotal || 1}
+                  />
+                </div>
+                <div className="lg:col-span-7 min-w-0">
+                  <QuestionCard
+                    currentQ={currentQ}
+                    currentIdx={exam.currentIdx}
+                    questionsLength={exam.questions.length}
+                    examPhase={exam.examPhase}
+                    userAnswers={exam.userAnswers}
+                    isLastQuestion={isLastQuestion}
+                    isAllAnswered={isAllAnswered}
+                    saving={exam.saving}
+                    isSplitLayout={true}
+                    onSelectOption={exam.handleSelectOption}
+                    onPrevious={() => exam.setCurrentIdx((prev) => Math.max(0, prev - 1))}
+                    onNext={() => exam.setCurrentIdx((prev) => Math.min(exam.questions.length - 1, prev + 1))}
+                    onSubmit={exam.handleRequestSubmit}
+                  />
+                </div>
+              </div>
+
+              <ExamNavigator
+                questions={exam.questions}
+                userAnswers={exam.userAnswers}
+                currentIdx={exam.currentIdx}
+                examPhase={exam.examPhase}
+                answeredCount={answeredCount}
+                saving={exam.saving}
+                fullWidth={true}
+                onSelectQuestion={exam.setCurrentIdx}
+                onSubmitExam={exam.handleRequestSubmit}
+              />
+            </main>
+          ) : (
+            <main className="max-w-6xl mx-auto px-4 sm:px-6 grid grid-cols-1 lg:grid-cols-4 gap-6 min-w-0">
+              {currentQ && (
+                <QuestionCard
+                  currentQ={currentQ}
+                  currentIdx={exam.currentIdx}
+                  questionsLength={exam.questions.length}
+                  examPhase={exam.examPhase}
+                  userAnswers={exam.userAnswers}
+                  isLastQuestion={isLastQuestion}
+                  isAllAnswered={isAllAnswered}
+                  saving={exam.saving}
+                  onSelectOption={exam.handleSelectOption}
+                  onPrevious={() => exam.setCurrentIdx((prev) => Math.max(0, prev - 1))}
+                  onNext={() => exam.setCurrentIdx((prev) => Math.min(exam.questions.length - 1, prev + 1))}
+                  onSubmit={exam.handleRequestSubmit}
+                />
+              )}
+
+              <ExamNavigator
+                questions={exam.questions}
+                userAnswers={exam.userAnswers}
+                currentIdx={exam.currentIdx}
+                examPhase={exam.examPhase}
+                answeredCount={answeredCount}
+                saving={exam.saving}
+                onSelectQuestion={exam.setCurrentIdx}
+                onSubmitExam={exam.handleRequestSubmit}
+              />
+            </main>
+          )}
+        </div>
       )}
     </SmoothFade>
   )

@@ -27,6 +27,7 @@ export default function QuestionCard({
   isLastQuestion,
   isAllAnswered,
   saving,
+  isSplitLayout = false,
   onSelectOption,
   onPrevious,
   onNext,
@@ -35,12 +36,24 @@ export default function QuestionCard({
   const selectedAnswer = userAnswers[currentQ.id]
 
   return (
-    <section className="lg:col-span-3 order-1 space-y-6 min-w-0">
-      <div className="bg-white dark:bg-[#181818] p-5 sm:p-8 lg:p-10 rounded-2xl border border-zinc-200 dark:border-[#272727] min-w-0 transition-colors duration-300">
+    <section className={isSplitLayout ? 'space-y-6 min-w-0' : 'lg:col-span-3 order-1 space-y-6 min-w-0'}>
+      <div className={`bg-white dark:bg-[#181818] ${isSplitLayout ? 'p-5 sm:p-6 lg:p-7' : 'p-5 sm:p-8 lg:p-10'} rounded-2xl border border-zinc-200 dark:border-[#272727] min-w-0 transition-colors duration-300`}>
         <div className="flex flex-wrap items-center justify-between gap-2.5 mb-6 pb-4 border-b border-zinc-100 dark:border-[#272727]">
-          <span className="text-xs font-semibold font-mono tabular-nums text-indigo-700 dark:text-indigo-300 bg-indigo-50 dark:bg-indigo-500/10 border border-indigo-200/70 dark:border-indigo-500/20 px-3 py-1 rounded-md shrink-0">
-            ข้อที่ {(currentIdx + 1).toLocaleString()} / {questionsLength.toLocaleString()}
-          </span>
+          <div className="flex flex-wrap items-center gap-2 min-w-0">
+            <span className="text-xs font-semibold font-mono tabular-nums text-indigo-700 dark:text-indigo-300 bg-indigo-50 dark:bg-indigo-500/10 border border-indigo-200/70 dark:border-indigo-500/20 px-3 py-1 rounded-md shrink-0">
+              ข้อที่ {(currentIdx + 1).toLocaleString()} / {questionsLength.toLocaleString()}
+            </span>
+            {currentQ.passage && (
+              <span className="text-xs font-semibold text-zinc-700 dark:text-zinc-200 bg-zinc-100 dark:bg-[#242424] border border-zinc-200 dark:border-[#323232] px-2.5 py-1 rounded-md shrink-0">
+                ข้อที่ {currentQ.itemInBlock || 1}/{currentQ.blockTotal || 1} ของบทความนี้
+              </span>
+            )}
+            {currentQ.blank_label && (
+              <span className="text-xs font-mono font-bold text-amber-900 dark:text-amber-200 bg-amber-100/90 dark:bg-amber-500/20 border border-amber-300 dark:border-amber-500/40 px-2.5 py-1 rounded-md shrink-0">
+                ช่องว่าง {currentQ.blank_label}
+              </span>
+            )}
+          </div>
           {examPhase === 'submitted' && (
             <span
               className={`text-xs font-semibold px-3 py-1 rounded-md flex items-center gap-1.5 shrink-0 border ${

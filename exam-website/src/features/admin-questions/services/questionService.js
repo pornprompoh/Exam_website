@@ -4,6 +4,7 @@ import {
   getQuestionShuffleOptions,
   isMissingShuffleOptionsColumnError
 } from '../../../shared/lib/optionLockHelper'
+import { isMissingPassageSchemaError } from '../../../shared/lib/passageHelper'
 
 export const QUESTIONS_PER_PAGE = 10
 
@@ -24,6 +25,7 @@ export async function fetchCategoryQuestionsPage({
   categoryId,
   page = 1,
   sortOrder = 'asc',
+  passageFilter = 'all',
   role = 'creator',
   userId = ''
 }) {
@@ -33,10 +35,20 @@ export async function fetchCategoryQuestionsPage({
   let query = supabase.from('questions').select('*', { count: 'exact' }).eq('category_id', categoryId)
   if (role !== 'admin' && userId) query = query.eq('created_by', userId)
 
-  const { data, error, count } = await query
-    .order('created_at', { ascending: sortOrder === 'asc' })
-    .order('id', { ascending: sortOrder === 'asc' })
-    .range(fromIndex, toIndex)
+  if (passageFilter === 'none') {
+    query = query.is('passage_id', null)
+  } else if (passageFilter && passageFilter !== 'all') {
+    query = query.eq('passage_id', passageFilter)
+  }
+
+  const orderedQuery =
+    passageFilter && passageFilter !== 'all' && passageFilter !== 'none'
+      ? query.order('passage_order', { ascending: true, nullsFirst: false }).order('id', { ascending: true })
+      : query
+          .order('created_at', { ascending: sortOrder === 'asc' })
+          .order('id', { ascending: sortOrder === 'asc' })
+
+  const { data, error, count } = await orderedQuery.range(fromIndex, toIndex)
   if (error) throw error
 
   return {
@@ -115,6 +127,9 @@ export async function saveQuestionWithImages({
   explanation,
   isRandomized,
   isActive,
+  passageId = null,
+  passageOrder = null,
+  blankLabel = null,
   imageFile,
   expImageFile,
   existingImageUrl,
@@ -127,6 +142,12 @@ export async function saveQuestionWithImages({
   if (expImageFile) expImageUrl = await uploadQuestionImage(expImageFile)
 
   const effectiveShuffle = Boolean(isRandomized)
+  const cleanPassageId = passageId || null
+  const parsedPassageOrder =
+    cleanPassageId && Number.isInteger(Number(passageOrder)) && Number(passageOrder) > 0
+      ? Number(passageOrder)
+      : null
+  const cleanBlankLabel = cleanPassageId && blankLabel ? String(blankLabel).trim() : null
 
   const payload = {
     category_id: categoryId,
@@ -136,18 +157,38 @@ export async function saveQuestionWithImages({
     explanation,
     shuffle_options: effectiveShuffle,
     is_options_randomized: effectiveShuffle,
+    passage_id: cleanPassageId,
+    passage_order: parsedPassageOrder,
+    blank_label: cleanBlankLabel,
     image_url: imageUrl,
     explanation_image_url: expImageUrl,
     is_active: isActive,
     created_by: currentUserId || null
   }
 
+  const stripMissingCols = (obj, err) => {
+    const copy = { ...obj }
+    if (isMissingShuffleOptionsColumnError(err)) delete copy.shuffle_options
+    if (isMissingPassageSchemaError(err)) {
+      delete copy.passage_id
+      delete copy.passage_order
+      delete copy.blank_label
+    }
+    return copy
+  }
+
   if (editingQuestion) {
     let { error } = await supabase.from('questions').update(payload).eq('id', editingQuestion.id)
-    if (error && isMissingShuffleOptionsColumnError(error)) {
-      const legacyPayload = { ...payload }
-      delete legacyPayload.shuffle_options
-      const retryRes = await supabase.from('questions').update(legacyPayload).eq('id', editingQuestion.id)
+    if (error && (isMissingShuffleOptionsColumnError(error) || isMissingPassageSchemaError(error))) {
+      if (isMissingPassageSchemaError(error) && cleanPassageId) {
+        throw new Error(
+          'ยังไม่ได้ติดตั้งคอลัมน์บทความใน Supabase กรุณารันไฟล์ 20261221_create_question_passages.sql ก่อนผูกบทความครับ'
+        )
+      }
+      const retryRes = await supabase
+        .from('questions')
+        .update(stripMissingCols(payload, error))
+        .eq('id', editingQuestion.id)
       error = retryRes.error
     }
     if (error) throw error
@@ -160,10 +201,13 @@ export async function saveQuestionWithImages({
     }
   } else {
     let { error } = await supabase.from('questions').insert([payload])
-    if (error && isMissingShuffleOptionsColumnError(error)) {
-      const legacyPayload = { ...payload }
-      delete legacyPayload.shuffle_options
-      const retryRes = await supabase.from('questions').insert([legacyPayload])
+    if (error && (isMissingShuffleOptionsColumnError(error) || isMissingPassageSchemaError(error))) {
+      if (isMissingPassageSchemaError(error) && cleanPassageId) {
+        throw new Error(
+          'ยังไม่ได้ติดตั้งคอลัมน์บทความใน Supabase กรุณารันไฟล์ 20261221_create_question_passages.sql ก่อนผูกบทความครับ'
+        )
+      }
+      const retryRes = await supabase.from('questions').insert([stripMissingCols(payload, error)])
       error = retryRes.error
     }
     if (error) throw error

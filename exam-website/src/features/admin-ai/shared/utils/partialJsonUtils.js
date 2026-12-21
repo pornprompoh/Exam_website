@@ -79,6 +79,7 @@ export function parsePartialExtractionJson(rawText) {
 
   if (!cleaned) {
     return {
+      passages: [],
       questions: [],
       answer_keys: [],
       skipped_items: [],
@@ -94,6 +95,7 @@ export function parsePartialExtractionJson(rawText) {
     const parsed = JSON.parse(cleaned)
     if (Array.isArray(parsed)) {
       return {
+        passages: [],
         questions: parsed,
         answer_keys: [],
         skipped_items: [],
@@ -105,6 +107,7 @@ export function parsePartialExtractionJson(rawText) {
       }
     }
     return {
+      passages: Array.isArray(parsed?.passages) ? parsed.passages : [],
       questions: Array.isArray(parsed?.questions) ? parsed.questions : [],
       answer_keys: Array.isArray(parsed?.answer_keys) ? parsed.answer_keys : [],
       skipped_items: Array.isArray(parsed?.skipped_items) ? parsed.skipped_items : [],
@@ -115,13 +118,20 @@ export function parsePartialExtractionJson(rawText) {
       parseFailed: false
     }
   } catch {
+    const passages = extractCompleteObjectsFromArrayField(cleaned, 'passages')
     const questions = extractCompleteObjectsFromArrayField(cleaned, 'questions')
     const answerKeys = extractCompleteObjectsFromArrayField(cleaned, 'answer_keys')
     const skippedItems = extractCompleteObjectsFromArrayField(cleaned, 'skipped_items')
     const skippedPages = extractCompleteObjectsFromArrayField(cleaned, 'skipped_pages')
 
-    const recoveredAny = questions.length > 0 || answerKeys.length > 0 || skippedItems.length > 0 || skippedPages.length > 0
+    const recoveredAny =
+      passages.length > 0 ||
+      questions.length > 0 ||
+      answerKeys.length > 0 ||
+      skippedItems.length > 0 ||
+      skippedPages.length > 0
     return {
+      passages,
       questions,
       answer_keys: answerKeys,
       skipped_items: skippedItems,

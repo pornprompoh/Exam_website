@@ -2,7 +2,7 @@ import ConfirmModal from '../../../shared/components/ConfirmModal'
 import EmptyState from '../../../shared/components/EmptyState'
 import AdminModalShell from '../../../shared/components/AdminModalShell'
 import PaginationBar from '../../../shared/components/PaginationBar'
-import { EditIcon, FolderIcon, PlusIcon } from '../../../shared/components/AdminIcons'
+import { BookOpenIcon, EditIcon, FolderIcon, PlusIcon } from '../../../shared/components/AdminIcons'
 import AIKeyRequiredModal from '../../admin-ai/shared/components/AIKeyRequiredModal'
 import AIExamGeneratorModal from '../../admin-ai/generator/components/AIExamGeneratorModal'
 import AIExamExtractorModal from '../../admin-ai/extractor/components/AIExamExtractorModal'
@@ -19,6 +19,7 @@ import QuestionForm from '../components/QuestionForm'
 import QuestionTable from '../components/QuestionTable'
 import BulkImportModal from '../components/BulkImportModal'
 import OptionLockScannerModal from '../components/OptionLockScannerModal'
+import PassageManagerModal from '../components/PassageManagerModal'
 
 export default function QuestionManagerPage() {
   const qm = useQuestionManager()
@@ -101,6 +102,7 @@ export default function QuestionManagerPage() {
         onSuccess={() => {
           qm.setCurrentPage(1)
           qm.setSelectedIds([])
+          qm.refreshPassages(qm.selectedCat)
           qm.fetchQuestions(qm.selectedCat, 1, qm.sortOrder)
         }}
       />
@@ -122,6 +124,7 @@ export default function QuestionManagerPage() {
         onSuccess={() => {
           qm.setCurrentPage(1)
           qm.setSelectedIds([])
+          qm.refreshPassages(qm.selectedCat)
           qm.fetchQuestions(qm.selectedCat, 1, qm.sortOrder)
           qm.refreshStagingCount(qm.selectedCat, qm.userRole)
           qm.refreshFlaggedCounts(qm.selectedCat)
@@ -181,6 +184,24 @@ export default function QuestionManagerPage() {
         }}
       />
 
+      <PassageManagerModal
+        key={`passage-manager-${qm.selectedCat || 'empty'}-${qm.passageManagerInitialTab}-${qm.showPassageManagerModal ? 'open' : 'closed'}`}
+        isOpen={qm.showPassageManagerModal}
+        onClose={() => qm.setShowPassageManagerModal(false)}
+        categoryId={qm.selectedCat}
+        categoryName={qm.categories.find((c) => c.id === qm.selectedCat)?.name || ''}
+        userRole={qm.userRole}
+        currentUserId={qm.currentUserId}
+        initialTab={qm.passageManagerInitialTab}
+        onSelectPassageFilter={(pid) => qm.handlePassageFilterChange(pid)}
+        onPassagesChanged={({ reloadQuestions = false } = {}) => {
+          qm.refreshPassages(qm.selectedCat)
+          if (reloadQuestions) {
+            qm.fetchQuestions(qm.selectedCat, qm.currentPage, qm.sortOrder)
+          }
+        }}
+      />
+
       <AdminModalShell
         isOpen={qm.isFormOpen}
         onClose={qm.handleCloseForm}
@@ -194,9 +215,13 @@ export default function QuestionManagerPage() {
           selectedCat={qm.selectedCat}
           currentUserId={qm.currentUserId}
           editingQuestion={qm.editingQuestion}
+          passages={qm.passages}
+          passageSchemaMissing={qm.passageSchemaMissing}
+          onPassagesChanged={() => qm.refreshPassages(qm.selectedCat)}
           onCancelEdit={qm.handleCloseForm}
           onSaveSuccess={() => {
             qm.handleCloseForm()
+            qm.refreshPassages(qm.selectedCat)
             qm.fetchQuestions(qm.selectedCat, qm.currentPage, qm.sortOrder)
           }}
           showModal={qm.showModal}
@@ -243,6 +268,7 @@ export default function QuestionManagerPage() {
             onOpenAuditor={() => qm.handleOpenAIAuditor(qm.flaggedCounts.categoryFlagged > 0 ? 'flagged' : 'scan')}
             onOpenFormatter={qm.handleOpenAIFormatter}
             onOpenOptionLockScanner={qm.handleOpenOptionLockScanner}
+            onOpenPassageManager={() => qm.handleOpenPassageManager('list')}
             onOpenBulkImport={() => {
               qm.setShowToolsMenu(false)
               qm.setShowBulkModal(true)
@@ -259,6 +285,62 @@ export default function QuestionManagerPage() {
             <span>เพิ่มข้อสอบ</span>
           </button>
         </QuestionFilterBar>
+
+        {qm.passages.length > 0 && (
+          <div className="pt-3 border-t border-zinc-100 dark:border-[#272727] flex items-center gap-2 overflow-x-auto scrollbar-none">
+            <span className="inline-flex items-center gap-1 text-xs font-semibold text-zinc-500 dark:text-zinc-400 shrink-0">
+              <BookOpenIcon className="w-3.5 h-3.5 text-indigo-600 dark:text-indigo-400" />
+              <span>บทความ:</span>
+            </span>
+            <button
+              type="button"
+              onClick={() => qm.handlePassageFilterChange('all')}
+              className={`px-2.5 py-1 rounded-lg text-xs font-semibold border whitespace-nowrap shrink-0 cursor-pointer transition-colors ${
+                qm.passageFilter === 'all'
+                  ? 'bg-zinc-900 dark:bg-zinc-100 text-white dark:text-zinc-900 border-zinc-900 dark:border-zinc-100'
+                  : 'bg-zinc-50 dark:bg-[#1F1F1F] text-zinc-600 dark:text-zinc-300 border-zinc-200 dark:border-[#272727]'
+              }`}
+            >
+              ทั้งหมด
+            </button>
+            <button
+              type="button"
+              onClick={() => qm.handlePassageFilterChange('none')}
+              className={`px-2.5 py-1 rounded-lg text-xs font-semibold border whitespace-nowrap shrink-0 cursor-pointer transition-colors ${
+                qm.passageFilter === 'none'
+                  ? 'bg-zinc-900 dark:bg-zinc-100 text-white dark:text-zinc-900 border-zinc-900 dark:border-zinc-100'
+                  : 'bg-zinc-50 dark:bg-[#1F1F1F] text-zinc-600 dark:text-zinc-300 border-zinc-200 dark:border-[#272727]'
+              }`}
+            >
+              ข้อสอบเดี่ยว
+            </button>
+            {qm.passages.map((p) => {
+              const cnt = qm.passageQuestionCounts.get(p.id) || 0
+              const active = qm.passageFilter === p.id
+              return (
+                <button
+                  key={p.id}
+                  type="button"
+                  onClick={() => qm.handlePassageFilterChange(p.id)}
+                  className={`px-2.5 py-1 rounded-lg text-xs font-semibold border whitespace-nowrap shrink-0 cursor-pointer transition-colors ${
+                    active
+                      ? 'bg-indigo-600 text-white border-indigo-600'
+                      : 'bg-indigo-50/60 dark:bg-indigo-500/10 text-indigo-700 dark:text-indigo-300 border-indigo-200 dark:border-indigo-500/30 hover:bg-indigo-100 dark:hover:bg-indigo-500/20'
+                  }`}
+                >
+                  {p.title || 'ชุดบทความ'} ({cnt})
+                </button>
+              )
+            })}
+            <button
+              type="button"
+              onClick={() => qm.handleOpenPassageManager('list')}
+              className="ml-auto px-2.5 py-1 rounded-lg text-xs font-semibold border border-zinc-200 dark:border-[#313131] bg-white dark:bg-[#181818] text-zinc-600 dark:text-zinc-300 hover:text-zinc-900 dark:hover:text-zinc-100 whitespace-nowrap shrink-0 cursor-pointer"
+            >
+              จัดการบทความ
+            </button>
+          </div>
+        )}
       </div>
 
       <QuestionStatusStrip
@@ -311,6 +393,9 @@ export default function QuestionManagerPage() {
             onBulkDelete={() => qm.setShowBulkDeleteConfirm(true)}
             onBulkMove={qm.handleBulkMove}
             categories={qm.categories}
+            passagesById={qm.passagesById}
+            passageQuestionCounts={qm.passageQuestionCounts}
+            onFilterByPassage={qm.handlePassageFilterChange}
           />
 
           <PaginationBar

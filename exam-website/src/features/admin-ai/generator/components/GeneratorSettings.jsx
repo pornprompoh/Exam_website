@@ -5,6 +5,7 @@ export default function GeneratorSettings({
   difficulty,
   language,
   distributionMode,
+  questionFormat = 'standalone',
   filesLength,
   promptHint,
   promptPresets,
@@ -13,6 +14,7 @@ export default function GeneratorSettings({
   onDifficultyChange,
   onLanguageChange,
   onDistributionChange,
+  onQuestionFormatChange,
   onPromptHintChange
 }) {
   const inputClass =
@@ -81,6 +83,44 @@ export default function GeneratorSettings({
           </select>
         </label>
       </div>
+
+      <fieldset className="rounded-2xl border border-zinc-200 dark:border-[#272727] bg-zinc-50 dark:bg-[#1F1F1F] p-4">
+        <legend className="px-1.5 text-xs font-semibold text-zinc-700 dark:text-zinc-300">
+          รูปแบบข้อสอบที่ต้องการสร้าง
+        </legend>
+        <div className="mt-2 grid gap-3 sm:grid-cols-2">
+          <label className="flex cursor-pointer items-start gap-2.5 text-xs text-zinc-600 dark:text-zinc-300">
+            <input
+              type="radio"
+              name="question-format"
+              value="standalone"
+              checked={questionFormat === 'standalone'}
+              onChange={(event) => onQuestionFormatChange?.(event.target.value)}
+              className="mt-0.5 accent-indigo-600 cursor-pointer"
+            />
+            <span>
+              <strong className="text-zinc-900 dark:text-zinc-100 font-semibold">ข้อสอบเดี่ยว (Standalone)</strong>
+              <br />
+              แต่ละข้อจบในตัวเอง สลับตำแหน่งได้อิสระ
+            </span>
+          </label>
+          <label className="flex cursor-pointer items-start gap-2.5 text-xs text-zinc-600 dark:text-zinc-300">
+            <input
+              type="radio"
+              name="question-format"
+              value="passage_set"
+              checked={questionFormat === 'passage_set'}
+              onChange={(event) => onQuestionFormatChange?.(event.target.value)}
+              className="mt-0.5 accent-indigo-600 cursor-pointer"
+            />
+            <span>
+              <strong className="text-zinc-900 dark:text-zinc-100 font-semibold">ชุดบทความ / บทสนทนา (Passages)</strong>
+              <br />
+              สร้างบทความ 1 ครั้งพร้อมข้อย่อยต่อเนื่อง (Reading / Cloze / Dialogue)
+            </span>
+          </label>
+        </div>
+      </fieldset>
 
       {filesLength > 1 && (
         <fieldset className="rounded-2xl border border-zinc-200 dark:border-[#272727] bg-zinc-50 dark:bg-[#1F1F1F] p-4">
