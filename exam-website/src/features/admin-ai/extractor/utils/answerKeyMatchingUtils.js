@@ -1,3 +1,4 @@
+import { resolveIncomingOptionShuffle } from '../../../../shared/lib/optionLockHelper'
 import {
   convertMathAndTableToPlainText,
   normalizeSectionLabel,
@@ -139,6 +140,10 @@ export function validateAndFormatPass1Question(rawItem) {
   const bookExplanation = convertMathAndTableToPlainText(
     String(rawItem.book_explanation ?? rawItem.explanation_from_book ?? '').trim()
   )
+  const { shuffle_options, is_options_randomized } = resolveIncomingOptionShuffle(
+    formattedOptions,
+    rawItem.shuffle_options
+  )
 
   return {
     valid: true,
@@ -151,7 +156,8 @@ export function validateAndFormatPass1Question(rawItem) {
       explanation: bookExplanation || null,
       override_reason: null,
       answer_status: 'pending_answer',
-      is_options_randomized: true,
+      shuffle_options,
+      is_options_randomized,
       source_question_number: sourceQuestionNumber || null,
       source_section: sourceSection || null,
       source_page: sourcePage,

@@ -23,6 +23,7 @@ STRICT PASS 1 RULES:
    - Remove leading option prefixes ("ก.", "ข.", "ค.", "ง.", "จ.", "A.", "B.", "C.", "D.", "E.", "1.", "(ก)") from every item in "options".
 9. PLAIN-TEXT MATH & TEXT TABLES ONLY: Convert math formulas and text-based tables into clean Unicode plain text (², ³, ×, ÷, √, ≤, ≥, ≠, π, °). NEVER output raw LaTeX (\\frac, \\sqrt, $$, $) or Markdown pipe tables.
 10. BOUNDARY CONTINUITY: If the very last question on the last page is cut off mid-question or missing its options because it continues on the next page, DO NOT emit a broken question — put the unfinished trailing text in "incomplete_tail_text".
+11. OPTION ORDER LOCK: Set "shuffle_options": false whenever any extracted option means all/none of the above or references another option by letter/number (e.g., ถูกทุกข้อ, ข้อ ก และ ข ถูก, Both A and B); otherwise set "shuffle_options": true.
 
 Return ONLY valid JSON matching the exact schema, with no Markdown fences or extra prose.`
 
@@ -89,6 +90,7 @@ export function buildPass1ChunkPrompt({
       "source_page": ${minPage},
       "question_text": "ข้อความโจทย์ตามต้นฉบับ (ตัดเลขข้อหน้าโจทย์แล้ว, สูตรเป็น Unicode Plain Text)",
       "options": ["ตัวเลือก 1 (ตัด ก./A./1. แล้ว)", "ตัวเลือก 2", "ตัวเลือก 3", "ตัวเลือก 4"],
+      "shuffle_options": true,
       "has_inline_answer": false,
       "book_answer": null,
       "book_answer_label": "",

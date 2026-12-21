@@ -2,6 +2,7 @@ import {
   AlignTextIcon,
   ChevronDownIcon,
   FileExtractIcon,
+  LockIcon,
   ShieldCheckIcon,
   SparklesIcon,
   UploadBoltIcon
@@ -21,6 +22,7 @@ export default function QuestionToolsMenu({
   onOpenGenerator,
   onOpenAuditor,
   onOpenFormatter,
+  onOpenOptionLockScanner,
   onOpenBulkImport
 }) {
   return (
@@ -120,6 +122,28 @@ export default function QuestionToolsMenu({
               </span>
               <p className="text-xs text-zinc-500 dark:text-zinc-400 mt-0.5">
                 คัดกรองโจทย์/เฉลยที่ยุบเป็นบรรทัดเดียวแล้วจัดย่อหน้า
+              </p>
+            </div>
+          </button>
+
+          <button
+            type="button"
+            role="menuitem"
+            onClick={onOpenOptionLockScanner}
+            className="w-full px-3 py-2.5 rounded-lg text-left hover:bg-zinc-100 dark:hover:bg-[#272727] transition-colors duration-300 cursor-pointer flex items-start gap-3"
+          >
+            <LockIcon className="w-4 h-4 text-amber-600 dark:text-amber-400 mt-0.5 shrink-0" />
+            <div className="min-w-0 flex-1">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-sm font-semibold text-zinc-900 dark:text-zinc-100">
+                  สแกนข้อที่ห้ามสลับชอยส์
+                </span>
+                <span className="px-1.5 py-0.5 rounded-md bg-emerald-50 dark:bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 text-[11px] font-semibold">
+                  0 Token
+                </span>
+              </div>
+              <p className="text-xs text-zinc-500 dark:text-zinc-400 mt-0.5">
+                ตรวจหาข้อถูกทุกข้อ/อ้างอิงชอยส์ด้วย Regex ฝั่งเบราว์เซอร์
               </p>
             </div>
           </button>

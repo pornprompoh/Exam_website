@@ -1,5 +1,9 @@
 import { supabase } from '../../../../shared/lib/supabase'
 import { fetchAllPaginated, getTableExactCount, runInBatches } from '../../../../shared/lib/supabasePagination'
+import {
+  getQuestionShuffleOptions,
+  isMissingShuffleOptionsColumnError
+} from '../../../../shared/lib/optionLockHelper'
 import { normalizeForStrictExactMatch, stripQuestionNumberPrefix } from '../../shared/utils/examTextFormatUtils'
 import { matchAnswerKeysToPendingQuestions } from '../utils/answerKeyMatchingUtils'
 import { CHECKPOINT_TABLE, removeLocalCheckpoint } from './extractionCheckpointService'
@@ -147,7 +151,22 @@ export async function insertStagingItems(rows) {
   if (!Array.isArray(rows) || rows.length === 0) return []
   const { data, error } = await supabase.from(STAGING_TABLE).insert(rows).select('*')
 
-  if (error) throw formatSupabaseStagingError(error, 'ไม่สามารถบันทึกข้อสอบลงตาราง Staging ได้')
+  if (error) {
+    if (isMissingShuffleOptionsColumnError(error)) {
+      const legacyRows = rows.map((row) => {
+        const nextRow = { ...row }
+        delete nextRow.shuffle_options
+        return nextRow
+      })
+      const { data: retryData, error: retryError } = await supabase
+        .from(STAGING_TABLE)
+        .insert(legacyRows)
+        .select('*')
+      if (retryError) throw formatSupabaseStagingError(retryError, 'ไม่สามารถบันทึกข้อสอบลงตาราง Staging ได้')
+      return retryData || []
+    }
+    throw formatSupabaseStagingError(error, 'ไม่สามารถบันทึกข้อสอบลงตาราง Staging ได้')
+  }
   return data || []
 }
 
@@ -189,10 +208,35 @@ export async function updateStagingItem(id, updatedFields) {
   if (updatedFields.book_answer !== undefined) {
     payload.book_answer = updatedFields.book_answer
   }
+  if (
+    typeof updatedFields.shuffle_options === 'boolean' ||
+    typeof updatedFields.is_options_randomized === 'boolean'
+  ) {
+    const nextShuffle =
+      typeof updatedFields.shuffle_options === 'boolean'
+        ? updatedFields.shuffle_options
+        : updatedFields.is_options_randomized
+    payload.shuffle_options = nextShuffle
+    payload.is_options_randomized = nextShuffle
+  }
 
   const { data, error } = await supabase.from(STAGING_TABLE).update(payload).eq('id', id).select('*').single()
 
-  if (error) throw formatSupabaseStagingError(error, 'ไม่สามารถอัปเดตข้อสอบ Draft ได้')
+  if (error) {
+    if (isMissingShuffleOptionsColumnError(error)) {
+      const legacyPayload = { ...payload }
+      delete legacyPayload.shuffle_options
+      const { data: retryData, error: retryError } = await supabase
+        .from(STAGING_TABLE)
+        .update(legacyPayload)
+        .eq('id', id)
+        .select('*')
+        .single()
+      if (retryError) throw formatSupabaseStagingError(retryError, 'ไม่สามารถอัปเดตข้อสอบ Draft ได้')
+      return retryData
+    }
+    throw formatSupabaseStagingError(error, 'ไม่สามารถอัปเดตข้อสอบ Draft ได้')
+  }
   return data
 }
 
@@ -358,6 +402,7 @@ export async function publishStagingItems({ categoryId, items, currentUserId }) 
     }
 
     batchSeen.add(cleanQuestionText)
+    const shuffleOptions = getQuestionShuffleOptions(item)
     toPublish.push({
       stagingId: item.id,
       payload: {
@@ -366,7 +411,8 @@ export async function publishStagingItems({ categoryId, items, currentUserId }) 
         options: cleanOptions,
         correct_option: Number(item.correct_option),
         explanation: String(item.explanation || '').trim() || null,
-        is_options_randomized: item.is_options_randomized ?? true,
+        shuffle_options: shuffleOptions,
+        is_options_randomized: shuffleOptions,
         image_url: item.image_url || null,
         explanation_image_url: item.explanation_image_url || null,
         is_active: true,
@@ -380,9 +426,18 @@ export async function publishStagingItems({ categoryId, items, currentUserId }) 
 
   for (let i = 0; i < toPublish.length; i += INSERT_BATCH_SIZE) {
     const slice = toPublish.slice(i, i + INSERT_BATCH_SIZE)
-    const { error: insertError } = await supabase
-      .from('questions')
-      .insert(slice.map((entry) => entry.payload))
+    const batchPayloads = slice.map((entry) => entry.payload)
+    let { error: insertError } = await supabase.from('questions').insert(batchPayloads)
+
+    if (insertError && isMissingShuffleOptionsColumnError(insertError)) {
+      const legacyBatch = batchPayloads.map((row) => {
+        const nextRow = { ...row }
+        delete nextRow.shuffle_options
+        return nextRow
+      })
+      const retryRes = await supabase.from('questions').insert(legacyBatch)
+      insertError = retryRes.error
+    }
 
     if (insertError) {
       if (publishedStagingIds.length > 0) {

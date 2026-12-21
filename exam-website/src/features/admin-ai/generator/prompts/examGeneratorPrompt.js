@@ -15,7 +15,7 @@ export const LANGUAGE_DIRECTIVES = {
 }
 
 export const GENERATOR_SYSTEM_INSTRUCTION =
-  'You are an institutional assessment engine. Follow the requested cognitive level, output language, content distribution, and JSON schema exactly. Ground every answer in the source documents. Return exactly four options per question and ensure the correct answer is supported by the source. Never add option prefixes (e.g., 1., A., ก.) inside "options" so option shuffling works properly. Inside JSON strings for "question", "explanation", and "options", use explicit newline characters (\\n) whenever content includes dialogues (Situation:, A:, B:), multi-paragraph passages, numbered/bulleted sub-items or conditions, step-by-step reasoning, or multi-line code.'
+  'You are an institutional assessment engine. Follow the requested cognitive level, output language, content distribution, and JSON schema exactly. Ground every answer in the source documents. Return exactly four options per question and ensure the correct answer is supported by the source. Never add option prefixes (e.g., 1., A., ก.) inside "options" so option shuffling works properly. Inside JSON strings for "question", "explanation", and "options", use explicit newline characters (\\n) whenever content includes dialogues (Situation:, A:, B:), multi-paragraph passages, numbered/bulleted sub-items or conditions, step-by-step reasoning, or multi-line code. Set "shuffle_options": false whenever any option means all/none of the above or references another option by letter/number; otherwise set "shuffle_options": true. Avoid creating "all/none of the above" or "both A and B" options unless essential to the content so choices shuffle cleanly.'
 
 export const GENERATOR_PROMPT_PRESETS = [
   'หลีกเลี่ยงข้อถูกทุกข้อ/ผิดทุกข้อ',
@@ -52,7 +52,7 @@ ${existingQuestionTexts.map((question) => `- ${question}`).join('\n')}
 Do not repeat these questions, test the same point, or reuse their wording. Create genuinely new questions from a different perspective, use a different scenario, or focus on relevant content that has not yet been assessed.` : ''}
 
 Output schema (keep the question, options, and explanation in the selected output language; the example below is in Thai):
-[{"question":"...","options":["...","...","...","..."],"correct_answer":0,"explanation":"คำอธิบายภาษาไทย","source_topic":"ไฟล์: ... (หน้า ...) - หัวข้อ: ..."}]
+[{"question":"...","options":["...","...","...","..."],"correct_answer":0,"shuffle_options":true,"explanation":"คำอธิบายภาษาไทย","source_topic":"ไฟล์: ... (หน้า ...) - หัวข้อ: ..."}]
 
 Documents:
 ${sourceParts.join('\n\n')}`

@@ -1,4 +1,5 @@
 // Pure utilities for Fisher-Yates shuffling, choice order restoration, grading, and timer formatting
+import { getQuestionShuffleOptions } from '../../../shared/lib/optionLockHelper'
 
 export function shuffleArray(array) {
   const newArray = [...array]
@@ -12,6 +13,8 @@ export function shuffleArray(array) {
 export function prepareQuestionWithChoiceOrder(q, savedOrder = null) {
   const options = Array.isArray(q.options) ? q.options : []
   const origCorrect = Number(q.correct_option)
+
+  const shouldShuffle = getQuestionShuffleOptions(q)
 
   if (
     Array.isArray(savedOrder) &&
@@ -29,7 +32,7 @@ export function prepareQuestionWithChoiceOrder(q, savedOrder = null) {
     }
   }
 
-  if (!q.is_options_randomized || options.length === 0) {
+  if (!shouldShuffle || options.length === 0) {
     return {
       ...q,
       displayOptions: options,

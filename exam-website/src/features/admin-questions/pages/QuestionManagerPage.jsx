@@ -18,6 +18,7 @@ import QuestionStatusStrip from '../components/QuestionStatusStrip'
 import QuestionForm from '../components/QuestionForm'
 import QuestionTable from '../components/QuestionTable'
 import BulkImportModal from '../components/BulkImportModal'
+import OptionLockScannerModal from '../components/OptionLockScannerModal'
 
 export default function QuestionManagerPage() {
   const qm = useQuestionManager()
@@ -167,6 +168,19 @@ export default function QuestionManagerPage() {
         }}
       />
 
+      <OptionLockScannerModal
+        key={`option-lock-scanner-${qm.selectedCat || 'empty'}-${qm.showOptionLockScannerModal ? 'open' : 'closed'}`}
+        isOpen={qm.showOptionLockScannerModal}
+        onClose={() => qm.setShowOptionLockScannerModal(false)}
+        categories={qm.categories}
+        categoryId={qm.selectedCat}
+        userRole={qm.userRole}
+        currentUserId={qm.currentUserId}
+        onQuestionsChanged={() => {
+          qm.fetchQuestions(qm.selectedCat, qm.currentPage, qm.sortOrder)
+        }}
+      />
+
       <AdminModalShell
         isOpen={qm.isFormOpen}
         onClose={qm.handleCloseForm}
@@ -228,6 +242,7 @@ export default function QuestionManagerPage() {
             onOpenGenerator={qm.handleOpenAIGenerator}
             onOpenAuditor={() => qm.handleOpenAIAuditor(qm.flaggedCounts.categoryFlagged > 0 ? 'flagged' : 'scan')}
             onOpenFormatter={qm.handleOpenAIFormatter}
+            onOpenOptionLockScanner={qm.handleOpenOptionLockScanner}
             onOpenBulkImport={() => {
               qm.setShowToolsMenu(false)
               qm.setShowBulkModal(true)

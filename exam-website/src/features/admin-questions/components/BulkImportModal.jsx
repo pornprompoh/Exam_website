@@ -2,8 +2,9 @@ import { useState } from 'react'
 import { useModal } from '../../../shared/context/ModalContext'
 import useAsyncActionLock from '../../../shared/hooks/useAsyncActionLock'
 import AdminModalShell from '../../../shared/components/AdminModalShell'
-import { InfoCircleIcon, UploadBoltIcon } from '../../../shared/components/AdminIcons'
+import { AlertTriangleIcon, InfoCircleIcon, LockIcon, UploadBoltIcon } from '../../../shared/components/AdminIcons'
 import { getExamTextWhitespaceClass } from '../../../shared/lib/questionFormatHelper'
+import { analyzeOptionLock, isQuestionOptionLocked } from '../../../shared/lib/optionLockHelper'
 import AIKeyRequiredModal from '../../admin-ai/shared/components/AIKeyRequiredModal'
 import IncomingFormatAssistBanner from '../../admin-ai/formatter/components/IncomingFormatAssistBanner'
 import { BULK_IMPORT_MAGIC_PROMPT, parseBulkImportText } from '../utils/bulkImportParser'
@@ -113,6 +114,20 @@ export default function BulkImportModal({
       title: 'นำการจัดบรรทัดไปใช้แล้ว',
       description: `อัปเดตรูปแบบการขึ้นบรรทัดใหม่จำนวน ${patchByIndex.size} ข้อเรียบร้อย สามารถตรวจสอบและกดบันทึกได้ทันที`
     })
+  }
+
+  const handleToggleOptionLock = (index) => {
+    setParsedQuestions((current) =>
+      current.map((item, idx) => {
+        if (idx !== index) return item
+        const nextShuffle = isQuestionOptionLocked(item)
+        return {
+          ...item,
+          shuffle_options: nextShuffle,
+          is_options_randomized: nextShuffle
+        }
+      })
+    )
   }
 
   const handleClose = () => {
@@ -236,55 +251,88 @@ export default function BulkImportModal({
             />
 
             <div className="space-y-3">
-              {parsedQuestions.map((pq, idx) => (
-                <article
-                  key={idx}
-                  className="bg-zinc-50 dark:bg-[#1F1F1F] border border-zinc-200 dark:border-[#272727] rounded-2xl p-4 space-y-3 min-w-0"
-                >
-                  <div className="flex items-start gap-2.5 min-w-0">
-                    <span className="px-2 py-0.5 bg-zinc-200 dark:bg-[#272727] text-zinc-700 dark:text-zinc-300 rounded-md text-xs font-semibold tabular-nums shrink-0">
-                      #{idx + 1}
-                    </span>
-                    <p
-                      className={`text-sm font-semibold text-zinc-900 dark:text-zinc-100 ${getExamTextWhitespaceClass(pq.question_text)} break-words [overflow-wrap:anywhere] leading-relaxed flex-1 min-w-0`}
-                    >
-                      {pq.question_text}
-                    </p>
-                  </div>
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 sm:pl-9 min-w-0">
-                    {pq.options.map((opt, oIdx) => (
-                      <div
-                        key={oIdx}
-                        className={`text-xs p-2.5 rounded-xl border flex items-start gap-2 min-w-0 ${
-                          oIdx === pq.correct_option
-                            ? 'bg-emerald-50 dark:bg-emerald-500/10 border-emerald-200 dark:border-emerald-500/30 text-emerald-900 dark:text-emerald-300 font-semibold'
-                            : 'bg-white dark:bg-[#181818] border-zinc-200 dark:border-[#272727] text-zinc-600 dark:text-zinc-400'
+              {parsedQuestions.map((pq, idx) => {
+                const isLocked = isQuestionOptionLocked(pq)
+                const lockAnalysis = analyzeOptionLock(pq.options)
+
+                return (
+                  <article
+                    key={idx}
+                    className="bg-zinc-50 dark:bg-[#1F1F1F] border border-zinc-200 dark:border-[#272727] rounded-2xl p-4 space-y-3 min-w-0"
+                  >
+                    <div className="flex flex-wrap items-start justify-between gap-2 min-w-0">
+                      <div className="flex items-start gap-2.5 flex-1 min-w-0">
+                        <span className="px-2 py-0.5 bg-zinc-200 dark:bg-[#272727] text-zinc-700 dark:text-zinc-300 rounded-md text-xs font-semibold tabular-nums shrink-0">
+                          #{idx + 1}
+                        </span>
+                        <p
+                          className={`text-sm font-semibold text-zinc-900 dark:text-zinc-100 ${getExamTextWhitespaceClass(pq.question_text)} break-words [overflow-wrap:anywhere] leading-relaxed flex-1 min-w-0`}
+                        >
+                          {pq.question_text}
+                        </p>
+                      </div>
+
+                      <button
+                        type="button"
+                        onClick={() => handleToggleOptionLock(idx)}
+                        title={
+                          isLocked
+                            ? 'คลิกเพื่อปลดล็อก (อนุญาตให้สลับลำดับชอยส์)'
+                            : 'คลิกเพื่อล็อกลำดับชอยส์ (ห้ามสลับ)'
+                        }
+                        className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-xs font-semibold border transition-colors duration-150 cursor-pointer shrink-0 ${
+                          isLocked
+                            ? 'bg-amber-50 dark:bg-amber-500/15 text-amber-800 dark:text-amber-300 border-amber-300 dark:border-amber-500/40'
+                            : 'bg-white dark:bg-[#181818] text-zinc-500 dark:text-zinc-400 border-zinc-200 dark:border-[#313131] hover:text-zinc-800 dark:hover:text-zinc-200'
                         }`}
                       >
-                        <span className="font-bold shrink-0">{['A', 'B', 'C', 'D'][oIdx]}.</span>
-                        <span
-                          className={`${getExamTextWhitespaceClass(opt)} break-words [overflow-wrap:anywhere] flex-1 min-w-0 leading-relaxed`}
-                        >
-                          {opt}
-                        </span>
-                      </div>
-                    ))}
-                  </div>
-                  {pq.explanation && (
-                    <div className="sm:ml-9 rounded-xl border border-zinc-200 dark:border-[#272727] bg-white dark:bg-[#181818] px-3 py-2.5 text-xs space-y-1 min-w-0">
-                      <div className="font-semibold text-zinc-600 dark:text-zinc-300 flex items-center gap-1.5">
-                        <InfoCircleIcon className="w-3.5 h-3.5 text-indigo-600 dark:text-indigo-400" />
-                        <span>คำอธิบายเฉลย</span>
-                      </div>
-                      <p
-                        className={`${getExamTextWhitespaceClass(pq.explanation)} break-words [overflow-wrap:anywhere] leading-relaxed text-zinc-600 dark:text-zinc-300 min-w-0`}
-                      >
-                        {pq.explanation}
-                      </p>
+                        <LockIcon className="w-3.5 h-3.5" />
+                        <span>{isLocked ? 'ล็อกลำดับชอยส์' : 'สลับชอยส์ปกติ'}</span>
+                      </button>
                     </div>
-                  )}
-                </article>
-              ))}
+
+                    {lockAnalysis.labelWarning && (
+                      <div className="sm:ml-9 rounded-xl border border-amber-300 dark:border-amber-500/40 bg-amber-50/90 dark:bg-amber-500/10 px-3 py-2 text-xs text-amber-900 dark:text-amber-200 flex items-start gap-2">
+                        <AlertTriangleIcon className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400 shrink-0 mt-0.5" />
+                        <span className="leading-relaxed">{lockAnalysis.labelWarning}</span>
+                      </div>
+                    )}
+
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 sm:pl-9 min-w-0">
+                      {pq.options.map((opt, oIdx) => (
+                        <div
+                          key={oIdx}
+                          className={`text-xs p-2.5 rounded-xl border flex items-start gap-2 min-w-0 ${
+                            oIdx === pq.correct_option
+                              ? 'bg-emerald-50 dark:bg-emerald-500/10 border-emerald-200 dark:border-emerald-500/30 text-emerald-900 dark:text-emerald-300 font-semibold'
+                              : 'bg-white dark:bg-[#181818] border-zinc-200 dark:border-[#272727] text-zinc-600 dark:text-zinc-400'
+                          }`}
+                        >
+                          <span className="font-bold shrink-0">{oIdx + 1}.</span>
+                          <span
+                            className={`${getExamTextWhitespaceClass(opt)} break-words [overflow-wrap:anywhere] flex-1 min-w-0 leading-relaxed`}
+                          >
+                            {opt}
+                          </span>
+                        </div>
+                      ))}
+                    </div>
+                    {pq.explanation && (
+                      <div className="sm:ml-9 rounded-xl border border-zinc-200 dark:border-[#272727] bg-white dark:bg-[#181818] px-3 py-2.5 text-xs space-y-1 min-w-0">
+                        <div className="font-semibold text-zinc-600 dark:text-zinc-300 flex items-center gap-1.5">
+                          <InfoCircleIcon className="w-3.5 h-3.5 text-indigo-600 dark:text-indigo-400" />
+                          <span>คำอธิบายเฉลย</span>
+                        </div>
+                        <p
+                          className={`${getExamTextWhitespaceClass(pq.explanation)} break-words [overflow-wrap:anywhere] leading-relaxed text-zinc-600 dark:text-zinc-300 min-w-0`}
+                        >
+                          {pq.explanation}
+                        </p>
+                      </div>
+                    )}
+                  </article>
+                )
+              })}
             </div>
           </div>
         )}

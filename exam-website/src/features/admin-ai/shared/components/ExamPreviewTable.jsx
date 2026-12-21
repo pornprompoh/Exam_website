@@ -5,13 +5,25 @@ import {
   AlertTriangleIcon,
   CheckCircleIcon,
   EditIcon,
+  LockIcon,
   SparklesIcon,
   TrashIcon
 } from '../../../../shared/components/AdminIcons'
 import { getExamTextWhitespaceClass, looksLikeCode, normalizeNewlines } from '../../../../shared/lib/questionFormatHelper'
+import {
+  analyzeOptionLock,
+  getQuestionShuffleOptions,
+  isQuestionOptionLocked
+} from '../../../../shared/lib/optionLockHelper'
 
 function createDraft(question) {
-  return { ...question, options: [...question.options] }
+  const shuffleOptions = getQuestionShuffleOptions(question)
+  return {
+    ...question,
+    options: [...question.options],
+    shuffle_options: shuffleOptions,
+    is_options_randomized: shuffleOptions
+  }
 }
 
 function resolveStatus(item) {
@@ -58,6 +70,7 @@ export default function ExamPreviewTable({
 
     const currentStatus = resolveStatus(draft)
     const nextStatus = currentStatus === 'pending_answer' && hasChosenOption ? 'book_verified' : draft.answer_status
+    const nextShuffle = getQuestionShuffleOptions(draft)
 
     onSaveQuestion(editingIndex, {
       ...draft,
@@ -65,9 +78,20 @@ export default function ExamPreviewTable({
       options: draft.options.map((option) => normalizeNewlines(option, { preserveIndent: looksLikeCode(option) })),
       correct_option: hasChosenOption ? Number(draft.correct_option) : null,
       answer_status: nextStatus,
+      shuffle_options: nextShuffle,
+      is_options_randomized: nextShuffle,
       explanation: normalizeNewlines(draft.explanation || '', { preserveIndent: looksLikeCode(draft.explanation) })
     })
     cancelEditing()
+  }
+
+  const handleToggleOptionLock = (index, item) => {
+    const nextShuffle = isQuestionOptionLocked(item)
+    onSaveQuestion(index, {
+      ...item,
+      shuffle_options: nextShuffle,
+      is_options_randomized: nextShuffle
+    })
   }
 
   const updateDraft = (field, value) => setDraft((current) => ({ ...current, [field]: value }))
@@ -149,6 +173,8 @@ export default function ExamPreviewTable({
           item.book_answer !== null && item.book_answer !== undefined && Number.isInteger(Number(item.book_answer))
             ? Number(item.book_answer)
             : null
+        const isOptionLocked = isQuestionOptionLocked(item)
+        const lockAnalysis = analyzeOptionLock(displayedQuestion.options)
 
         return (
           <article
@@ -196,6 +222,15 @@ export default function ExamPreviewTable({
                   </span>
                 )}
                 {showExtractionMeta && renderAnswerStatusBadge(item)}
+                {isOptionLocked && (
+                  <span
+                    className="inline-flex items-center gap-1 rounded-md border border-amber-300 dark:border-amber-500/40 bg-amber-50 dark:bg-amber-500/15 px-2 py-0.5 text-xs font-semibold text-amber-800 dark:text-amber-300"
+                    title="ข้อนี้ถูกล็อกลำดับตัวเลือกไว้ จะไม่สลับชอยส์ตอนสอบ"
+                  >
+                    <LockIcon className="w-3 h-3" />
+                    <span>ล็อกลำดับชอยส์</span>
+                  </span>
+                )}
               </div>
 
               {isEditing ? (
@@ -204,6 +239,23 @@ export default function ExamPreviewTable({
                 </span>
               ) : (
                 <div className="flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => handleToggleOptionLock(index, item)}
+                    title={
+                      isOptionLocked
+                        ? 'ปลดล็อกให้สลับลำดับตัวเลือกได้'
+                        : 'ล็อกลำดับตัวเลือก (ห้ามสลับชอยส์)'
+                    }
+                    className={`h-8 rounded-lg border px-2.5 text-xs font-semibold transition-colors duration-150 cursor-pointer inline-flex items-center gap-1 ${
+                      isOptionLocked
+                        ? 'border-amber-300 dark:border-amber-500/40 bg-amber-50 hover:bg-amber-100 dark:bg-amber-500/15 dark:hover:bg-amber-500/25 text-amber-800 dark:text-amber-300'
+                        : 'border-zinc-200 dark:border-[#272727] bg-zinc-50 hover:bg-zinc-100 dark:bg-[#1F1F1F] dark:hover:bg-[#272727] text-zinc-600 dark:text-zinc-300'
+                    }`}
+                  >
+                    <LockIcon className="w-3.5 h-3.5" />
+                    <span className="hidden sm:inline">{isOptionLocked ? 'ล็อกชอยส์' : 'สลับชอยส์'}</span>
+                  </button>
                   <button
                     type="button"
                     onClick={() => startEditing(index, item)}
@@ -276,6 +328,35 @@ export default function ExamPreviewTable({
                   />
                 </label>
 
+                <label className="flex items-start gap-2.5 rounded-xl border border-zinc-200 dark:border-[#272727] bg-zinc-50 dark:bg-[#1F1F1F] px-3 py-2.5 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={isQuestionOptionLocked(displayedQuestion)}
+                    onChange={(e) => {
+                      const nextShuffle = !e.target.checked
+                      setDraft((current) => ({
+                        ...current,
+                        shuffle_options: nextShuffle,
+                        is_options_randomized: nextShuffle
+                      }))
+                    }}
+                    className="w-4 h-4 mt-0.5 accent-amber-600 rounded cursor-pointer shrink-0"
+                  />
+                  <span className="text-xs text-zinc-700 dark:text-zinc-300 leading-snug">
+                    <strong className="font-semibold text-zinc-900 dark:text-zinc-100">ล็อกลำดับตัวเลือก (ไม่สลับ)</strong>
+                    <span className="block text-zinc-500 dark:text-zinc-400 mt-0.5">
+                      เหมาะสำหรับข้อที่มี "ถูกทุกข้อ / ไม่มีข้อใดถูก" หรืออ้างอิงลำดับตัวเลือกอื่น
+                    </span>
+                  </span>
+                </label>
+
+                {lockAnalysis.labelWarning && (
+                  <div className="rounded-xl border border-amber-300 dark:border-amber-500/40 bg-amber-50 dark:bg-amber-500/10 px-3 py-2 text-xs text-amber-900 dark:text-amber-200 flex items-start gap-2">
+                    <AlertTriangleIcon className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400 shrink-0 mt-0.5" />
+                    <span>{lockAnalysis.labelWarning}</span>
+                  </div>
+                )}
+
                 <div className="flex justify-end gap-2 border-t border-zinc-200 dark:border-[#272727] pt-3">
                   <button
                     type="button"
@@ -299,6 +380,13 @@ export default function ExamPreviewTable({
                 <p className={`${getExamTextWhitespaceClass(item.question_text)} text-sm font-semibold leading-relaxed text-zinc-900 dark:text-zinc-100 break-words [overflow-wrap:anywhere] min-w-0`}>
                   {item.question_text}
                 </p>
+
+                {lockAnalysis.labelWarning && (
+                  <div className="rounded-xl border border-amber-300 dark:border-amber-500/40 bg-amber-50/90 dark:bg-amber-500/10 px-3 py-2 text-xs text-amber-900 dark:text-amber-200 flex items-start gap-2">
+                    <AlertTriangleIcon className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400 shrink-0 mt-0.5" />
+                    <span className="leading-relaxed">{lockAnalysis.labelWarning}</span>
+                  </div>
+                )}
 
                 <ul className="grid gap-2 sm:grid-cols-2 min-w-0">
                   {item.options.map((option, optionIndex) => {

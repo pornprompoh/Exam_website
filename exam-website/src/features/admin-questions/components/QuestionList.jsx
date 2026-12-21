@@ -10,10 +10,12 @@ import {
   FolderIcon,
   InboxIcon,
   InfoCircleIcon,
+  LockIcon,
   SortIcon,
   TrashIcon
 } from '../../../shared/components/AdminIcons'
 import { getExamTextWhitespaceClass } from '../../../shared/lib/questionFormatHelper'
+import { isQuestionOptionLocked } from '../../../shared/lib/optionLockHelper'
 
 export default function QuestionList({
   questions,
@@ -187,6 +189,16 @@ export default function QuestionList({
                           <span className="inline-flex items-center gap-1 text-xs font-medium px-2 py-0.5 rounded-md bg-emerald-50/70 dark:bg-emerald-500/10 text-emerald-700 dark:text-emerald-400 border border-emerald-200/70 dark:border-emerald-500/20">
                             <CheckCircleIcon className="w-3 h-3" />
                             <span>ตรวจเฉลยแล้ว</span>
+                          </span>
+                        )}
+
+                        {isQuestionOptionLocked(q) && (
+                          <span
+                            className="inline-flex items-center gap-1 text-xs font-semibold px-2 py-0.5 rounded-md bg-amber-50 dark:bg-amber-500/15 text-amber-800 dark:text-amber-300 border border-amber-200 dark:border-amber-500/35"
+                            title="ข้อสอบนี้ถูกล็อกลำดับตัวเลือกไว้ จะไม่สลับชอยส์ตอนสอบ"
+                          >
+                            <LockIcon className="w-3 h-3" />
+                            <span>ล็อกลำดับชอยส์</span>
                           </span>
                         )}
                       </div>

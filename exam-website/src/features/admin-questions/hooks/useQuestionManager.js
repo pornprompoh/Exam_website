@@ -59,6 +59,7 @@ export function useQuestionManager() {
   const [showAIAuditorModal, setShowAIAuditorModal] = useState(false)
   const [auditorInitialTab, setAuditorInitialTab] = useState('scan')
   const [showAIFormatterModal, setShowAIFormatterModal] = useState(false)
+  const [showOptionLockScannerModal, setShowOptionLockScannerModal] = useState(false)
   const [flaggedCounts, setFlaggedCounts] = useState({ categoryFlagged: 0, totalFlagged: 0 })
   const [showAIKeyRequired, setShowAIKeyRequired] = useState(false)
   const [isFormOpen, setIsFormOpen] = useState(false)
@@ -164,6 +165,11 @@ export function useQuestionManager() {
   const handleOpenAIFormatter = () => {
     setShowToolsMenu(false)
     setShowAIFormatterModal(true)
+  }
+
+  const handleOpenOptionLockScanner = () => {
+    setShowToolsMenu(false)
+    setShowOptionLockScannerModal(true)
   }
 
   const handleOpenAIExtractor = (initialTab = 'extract') => {
@@ -554,6 +560,8 @@ export function useQuestionManager() {
     auditorInitialTab,
     showAIFormatterModal,
     setShowAIFormatterModal,
+    showOptionLockScannerModal,
+    setShowOptionLockScannerModal,
     flaggedCounts,
     showAIKeyRequired,
     setShowAIKeyRequired,
@@ -580,6 +588,7 @@ export function useQuestionManager() {
     handleOpenAIGenerator,
     handleOpenAIAuditor,
     handleOpenAIFormatter,
+    handleOpenOptionLockScanner,
     handleOpenAIExtractor,
     handleConfirmClearCategoryDrafts,
     handleCategoryChange,

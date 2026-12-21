@@ -1,6 +1,10 @@
 import { supabase } from '../../../../shared/lib/supabase'
 import { getGeminiApiKey } from '../../../../shared/lib/geminiApiKey'
 import { DEFAULT_GEMINI_MODEL, getGeminiModel } from '../../../../shared/lib/geminiModels'
+import {
+  getQuestionShuffleOptions,
+  isMissingShuffleOptionsColumnError
+} from '../../../../shared/lib/optionLockHelper'
 import { extractFileText, validateFileCount } from '../../shared/utils/pdfPipelineUtils'
 import {
   DIFFICULTY_DIRECTIVES,
@@ -156,19 +160,35 @@ export async function generateExamQuestions({
 }
 
 export async function saveGeneratedQuestions({ categoryId, questions, currentUserId }) {
-  const payload = questions.map((item) => ({
-    category_id: categoryId,
-    question_text: item.question_text.trim(),
-    options: item.options.map((option) => option.trim()),
-    correct_option: Number(item.correct_option),
-    explanation: item.explanation.trim() || null,
-    is_options_randomized: true,
-    image_url: null,
-    explanation_image_url: null,
-    is_active: true,
-    created_by: currentUserId || null
-  }))
+  const payload = questions.map((item) => {
+    const shuffleOptions = getQuestionShuffleOptions(item)
+    return {
+      category_id: categoryId,
+      question_text: item.question_text.trim(),
+      options: item.options.map((option) => option.trim()),
+      correct_option: Number(item.correct_option),
+      explanation: item.explanation.trim() || null,
+      shuffle_options: shuffleOptions,
+      is_options_randomized: shuffleOptions,
+      image_url: null,
+      explanation_image_url: null,
+      is_active: true,
+      created_by: currentUserId || null
+    }
+  })
   const { error } = await supabase.from('questions').insert(payload)
-  if (error) throw error
+  if (error) {
+    if (isMissingShuffleOptionsColumnError(error)) {
+      const legacyPayload = payload.map((row) => {
+        const nextRow = { ...row }
+        delete nextRow.shuffle_options
+        return nextRow
+      })
+      const { error: retryError } = await supabase.from('questions').insert(legacyPayload)
+      if (retryError) throw retryError
+      return legacyPayload.length
+    }
+    throw error
+  }
   return payload.length
 }

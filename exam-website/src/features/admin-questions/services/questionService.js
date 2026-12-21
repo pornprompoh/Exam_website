@@ -1,5 +1,9 @@
 import { supabase } from '../../../shared/lib/supabase'
-import { runInBatches } from '../../../shared/lib/supabasePagination'
+import { fetchAllPaginated, runInBatches } from '../../../shared/lib/supabasePagination'
+import {
+  getQuestionShuffleOptions,
+  isMissingShuffleOptionsColumnError
+} from '../../../shared/lib/optionLockHelper'
 
 export const QUESTIONS_PER_PAGE = 10
 
@@ -122,13 +126,16 @@ export async function saveQuestionWithImages({
   let expImageUrl = existingExpImageUrl
   if (expImageFile) expImageUrl = await uploadQuestionImage(expImageFile)
 
+  const effectiveShuffle = Boolean(isRandomized)
+
   const payload = {
     category_id: categoryId,
     question_text: questionText,
     options,
     correct_option: correctOption,
     explanation,
-    is_options_randomized: isRandomized,
+    shuffle_options: effectiveShuffle,
+    is_options_randomized: effectiveShuffle,
     image_url: imageUrl,
     explanation_image_url: expImageUrl,
     is_active: isActive,
@@ -136,7 +143,13 @@ export async function saveQuestionWithImages({
   }
 
   if (editingQuestion) {
-    const { error } = await supabase.from('questions').update(payload).eq('id', editingQuestion.id)
+    let { error } = await supabase.from('questions').update(payload).eq('id', editingQuestion.id)
+    if (error && isMissingShuffleOptionsColumnError(error)) {
+      const legacyPayload = { ...payload }
+      delete legacyPayload.shuffle_options
+      const retryRes = await supabase.from('questions').update(legacyPayload).eq('id', editingQuestion.id)
+      error = retryRes.error
+    }
     if (error) throw error
 
     if (editingQuestion.image_url && editingQuestion.image_url !== imageUrl) {
@@ -146,7 +159,13 @@ export async function saveQuestionWithImages({
       await deleteStorageFile(editingQuestion.explanation_image_url)
     }
   } else {
-    const { error } = await supabase.from('questions').insert([payload])
+    let { error } = await supabase.from('questions').insert([payload])
+    if (error && isMissingShuffleOptionsColumnError(error)) {
+      const legacyPayload = { ...payload }
+      delete legacyPayload.shuffle_options
+      const retryRes = await supabase.from('questions').insert([legacyPayload])
+      error = retryRes.error
+    }
     if (error) throw error
   }
 }
@@ -190,21 +209,109 @@ export async function bulkDeleteQuestionsWithImages(ids, visibleQuestions) {
 }
 
 export async function insertBulkQuestions({ categoryId, currentUserId, parsedQuestions, asActive }) {
-  const payloadToInsert = parsedQuestions.map((q) => ({
-    category_id: categoryId,
-    question_text: q.question_text,
-    options: q.options,
-    correct_option: q.correct_option,
-    explanation: q.explanation || null,
-    is_options_randomized: true,
-    image_url: null,
-    explanation_image_url: null,
-    is_active: asActive,
-    created_by: currentUserId || null
-  }))
+  const payloadToInsert = parsedQuestions.map((q) => {
+    const shuffleOptions = getQuestionShuffleOptions(q)
+    return {
+      category_id: categoryId,
+      question_text: q.question_text,
+      options: q.options,
+      correct_option: q.correct_option,
+      explanation: q.explanation || null,
+      shuffle_options: shuffleOptions,
+      is_options_randomized: shuffleOptions,
+      image_url: null,
+      explanation_image_url: null,
+      is_active: asActive,
+      created_by: currentUserId || null
+    }
+  })
 
   await runInBatches(payloadToInsert, 100, async (batch) => {
     const { error } = await supabase.from('questions').insert(batch)
-    if (error) throw error
+    if (error) {
+      if (isMissingShuffleOptionsColumnError(error)) {
+        const legacyBatch = batch.map((row) => {
+          const nextRow = { ...row }
+          delete nextRow.shuffle_options
+          return nextRow
+        })
+        const { error: retryError } = await supabase.from('questions').insert(legacyBatch)
+        if (retryError) throw retryError
+        return
+      }
+      throw error
+    }
   })
+}
+
+/**
+ * Fetch all questions in a category (paginated via .range() in 1,000-row chunks)
+ * for the Zero-Token Option Lock Scanner Drawer.
+ * Automatically falls back if `shuffle_options` SQL migration has not been run yet.
+ */
+export async function fetchQuestionsForOptionLockScan({
+  categoryId,
+  role = 'creator',
+  userId = '',
+  onProgress
+}) {
+  if (!categoryId) return { rows: [], schemaMissing: false }
+
+  const buildFilter = (query) => {
+    let q = query.eq('category_id', categoryId)
+    if (role !== 'admin' && userId) q = q.eq('created_by', userId)
+    return q
+  }
+
+  try {
+    const rows = await fetchAllPaginated(
+      (client) =>
+        buildFilter(
+          client.from('questions').select('id, question_text, options, shuffle_options, is_options_randomized')
+        ),
+      { pageSize: 1000, orderColumn: 'id', ascending: true, onProgress }
+    )
+    return { rows, schemaMissing: false }
+  } catch (error) {
+    if (!isMissingShuffleOptionsColumnError(error)) throw error
+
+    const rows = await fetchAllPaginated(
+      (client) =>
+        buildFilter(client.from('questions').select('id, question_text, options, is_options_randomized')),
+      { pageSize: 1000, orderColumn: 'id', ascending: true, onProgress }
+    )
+    return { rows, schemaMissing: true }
+  }
+}
+
+/**
+ * Lock option order (`shuffle_options = false`, `is_options_randomized = false`)
+ * for selected question IDs in safe batches.
+ */
+export async function bulkLockQuestionOptions(ids) {
+  if (!Array.isArray(ids) || ids.length === 0) return { updatedCount: 0, usedLegacyColumnOnly: false }
+
+  let usedLegacyColumnOnly = false
+
+  await runInBatches(ids, 200, async (chunkIds) => {
+    const { error } = await supabase
+      .from('questions')
+      .update({ shuffle_options: false, is_options_randomized: false })
+      .in('id', chunkIds)
+
+    if (error) {
+      if (isMissingShuffleOptionsColumnError(error)) {
+        usedLegacyColumnOnly = true
+        const { error: retryError } = await supabase
+          .from('questions')
+          .update({ is_options_randomized: false })
+          .in('id', chunkIds)
+        if (retryError) throw retryError
+        return
+      }
+      throw error
+    }
+  })
+
+  return { updatedCount: ids.length, usedLegacyColumnOnly }
 }

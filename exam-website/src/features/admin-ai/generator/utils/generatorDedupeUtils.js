@@ -1,4 +1,5 @@
 import { looksLikeCode, normalizeNewlines } from '../../../../shared/lib/questionFormatHelper'
+import { resolveIncomingOptionShuffle } from '../../../../shared/lib/optionLockHelper'
 import { stripChoicePrefix } from '../../shared/utils/examTextFormatUtils'
 
 const DUPLICATE_SIMILARITY_THRESHOLD = 0.95
@@ -32,10 +33,13 @@ export function normalizeGeneratedQuestion(item, index) {
   if (!Number.isInteger(correctAnswer) || correctAnswer < 0 || correctAnswer > 3) {
     throw new Error(`เฉลยข้อที่ ${index + 1} จาก AI ไม่ถูกต้อง`)
   }
+  const { shuffle_options, is_options_randomized } = resolveIncomingOptionShuffle(options, item.shuffle_options)
   return {
     question_text: questionText,
     options,
     correct_option: correctAnswer,
+    shuffle_options,
+    is_options_randomized,
     explanation: explanationText,
     source_topic: String(item.source_topic || 'ไม่ระบุแหล่งที่มา').trim()
   }

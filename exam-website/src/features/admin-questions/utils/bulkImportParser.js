@@ -1,4 +1,5 @@
 import { looksLikeCode, normalizeNewlines } from '../../../shared/lib/questionFormatHelper'
+import { resolveIncomingOptionShuffle } from '../../../shared/lib/optionLockHelper'
 import { stripChoicePrefix, stripQuestionNumberPrefix } from '../../admin-ai/shared/utils/examTextFormatUtils'
 
 export const BULK_IMPORT_MAGIC_PROMPT = `ทำหน้าที่เป็นผู้เชี่ยวชาญด้านการแปลงข้อสอบ ช่วยอ่านโจทย์และตัวเลือกทั้งหมดจากรูปภาพหรือข้อความต้นฉบับนี้ โดยตัดลายน้ำ หัวกระดาษ และส่วนที่ไม่เกี่ยวข้องออก อ่านเรียงข้อให้ถูกต้อง และพิมพ์แปลงออกมาเป็นข้อความตามฟอร์แมตด้านล่างนี้เท่านั้น (ห้ามใส่ข้อความเกริ่นนำหรือท้ายบท):
@@ -6,6 +7,7 @@ export const BULK_IMPORT_MAGIC_PROMPT = `ทำหน้าที่เป็น
 กฎสำคัญในการจัดบรรทัดและตัวเลือก:
 - คงการขึ้นบรรทัดใหม่ตามต้นฉบับเสมอสำหรับบทสนทนา (เช่น Situation:, A:, B:), บทความหลายย่อหน้า, ข้อย่อย/เงื่อนไข (1., 2., I., II.), คำอธิบายเฉลยแบบเป็นขั้นตอน และบล็อกโค้ด ห้ามยุบรวมทุกบรรทัดเป็นบรรทัดเดียว
 - ตัดเลขข้อหน้าโจทย์เดิมออก (ใช้เลขลำดับตามฟอร์แมตเฉพาะบรรทัดแรกของข้อ) และห้ามใส่ตัวอักษรหรือเลขนำหน้าซ้ำในเนื้อหาตัวเลือก (เช่น ห้ามเขียน A. ก. ... หรือ A. 1. ...) เพื่อให้ระบบสลับชอยส์ทำงานได้ถูกต้อง
+- คงข้อความและลำดับตัวเลือกที่อ้างอิงชอยส์อื่น (เช่น ถูกทุกข้อ, ผิดทุกข้อ, ไม่มีข้อใดถูก, ข้อ ก และ ข ถูก, Both A and B) ตามต้นฉบับ ห้ามดัดแปลงข้อความอ้างอิงจนความหมายเพี้ยน` + `
 
 1. [พิมพ์โจทย์คำถามที่นี่ สามารถขึ้นบรรทัดใหม่ได้ตามต้นฉบับ]
 A. [พิมพ์ตัวเลือกแรก (รองรับหลายบรรทัดหากมีโค้ดหรือบทสนทนา)]
@@ -111,11 +113,14 @@ export function parseBulkImportText(rawText) {
       if (opts.length > 4) opts = opts.slice(0, 4)
 
       if (questionText) {
+        const { shuffle_options, is_options_randomized } = resolveIncomingOptionShuffle(opts)
         parsedList.push({
           question_text: questionText,
           options: opts,
           correct_option: correctIdx,
-          explanation: explanationText
+          explanation: explanationText,
+          shuffle_options,
+          is_options_randomized
         })
       }
     } catch (err) {

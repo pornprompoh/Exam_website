@@ -1,8 +1,9 @@
 /* eslint-disable react-hooks/set-state-in-effect, react-hooks/immutability */
-import { useState, useEffect } from 'react'
-import { CloseIcon, PlusIcon } from '../../../shared/components/AdminIcons'
+import { useState, useEffect, useMemo } from 'react'
+import { AlertTriangleIcon, CloseIcon, LockIcon, PlusIcon } from '../../../shared/components/AdminIcons'
 import useAsyncActionLock from '../../../shared/hooks/useAsyncActionLock'
 import { looksLikeCode, normalizeNewlines } from '../../../shared/lib/questionFormatHelper'
+import { analyzeOptionLock, getQuestionShuffleOptions } from '../../../shared/lib/optionLockHelper'
 import { saveQuestionWithImages } from '../services/questionService'
 
 export default function QuestionForm({
@@ -32,7 +33,7 @@ export default function QuestionForm({
       setOptions(editingQuestion.options || ['', '', '', ''])
       setCorrectOption(Number(editingQuestion.correct_option) || 0)
       setExplanation(editingQuestion.explanation || '')
-      setIsRandomized(editingQuestion.is_options_randomized ?? true)
+      setIsRandomized(getQuestionShuffleOptions(editingQuestion))
       setIsActive(editingQuestion.is_active ?? true)
       setExistingImageUrl(editingQuestion.image_url)
       setExistingExpImageUrl(editingQuestion.explanation_image_url)
@@ -123,6 +124,8 @@ export default function QuestionForm({
       }
     })
   }
+
+  const lockAnalysis = useMemo(() => analyzeOptionLock(options), [options])
 
   const fieldClass =
     'w-full px-3.5 py-2.5 bg-zinc-50 dark:bg-[#1F1F1F] border border-zinc-200 dark:border-[#272727] rounded-xl text-sm text-zinc-900 dark:text-zinc-100 placeholder:text-zinc-400 dark:placeholder:text-zinc-500 focus:outline-none focus:ring-2 focus:ring-indigo-500 transition-colors duration-300'
@@ -251,18 +254,70 @@ export default function QuestionForm({
       </div>
 
       <div className="space-y-3 pt-1">
-        <label htmlFor="randomize" className="flex items-start gap-2.5 cursor-pointer">
-          <input
-            type="checkbox"
-            id="randomize"
-            checked={isRandomized}
-            onChange={(e) => setIsRandomized(e.target.checked)}
-            className="w-4 h-4 mt-0.5 accent-indigo-600 rounded cursor-pointer shrink-0"
-          />
-          <span className="text-xs text-zinc-700 dark:text-zinc-300 leading-snug">
-            สลับตำแหน่งตัวเลือก (Randomize Options) เมื่อผู้เข้าสอบทำข้อนี้
-          </span>
-        </label>
+        <div
+          className={`rounded-xl border p-3 transition-colors duration-200 space-y-2.5 ${
+            !isRandomized
+              ? 'border-amber-300 dark:border-amber-500/40 bg-amber-50/60 dark:bg-amber-500/10'
+              : 'border-zinc-200 dark:border-[#272727] bg-zinc-50 dark:bg-[#1F1F1F]'
+          }`}
+        >
+          <label htmlFor="lock-option-order" className="flex items-start justify-between gap-3 cursor-pointer">
+            <span className="flex items-start gap-2.5 min-w-0">
+              <LockIcon
+                className={`w-4 h-4 mt-0.5 shrink-0 ${
+                  !isRandomized ? 'text-amber-600 dark:text-amber-400' : 'text-zinc-400 dark:text-zinc-500'
+                }`}
+              />
+              <span className="text-xs leading-snug min-w-0">
+                <strong className="block font-semibold text-zinc-900 dark:text-zinc-100">
+                  ล็อกลำดับตัวเลือก (ไม่สลับ)
+                </strong>
+                <span className="block text-zinc-500 dark:text-zinc-400 mt-0.5">
+                  {!isRandomized
+                    ? 'ปิดการสลับชอยส์ — ผู้สอบจะเห็นตัวเลือกตามลำดับ 1–4 เดิมเสมอ'
+                    : 'เปิดการสลับชอยส์ปกติเมื่อผู้เข้าสอบทำข้อนี้'}
+                </span>
+              </span>
+            </span>
+
+            <span className="relative inline-flex items-center shrink-0 mt-0.5">
+              <input
+                type="checkbox"
+                id="lock-option-order"
+                role="switch"
+                checked={!isRandomized}
+                onChange={(e) => setIsRandomized(!e.target.checked)}
+                className="sr-only peer"
+              />
+              <span className="w-9 h-5 rounded-full bg-zinc-300 dark:bg-[#363636] peer-checked:bg-amber-600 transition-colors after:content-[''] after:absolute after:top-0.5 after:left-0.5 after:w-4 after:h-4 after:rounded-full after:bg-white after:transition-transform peer-checked:after:translate-x-4" />
+            </span>
+          </label>
+
+          {lockAnalysis.shouldLock && isRandomized && (
+            <div className="rounded-lg border border-amber-300 dark:border-amber-500/40 bg-amber-50 dark:bg-amber-500/15 px-3 py-2 text-xs text-amber-900 dark:text-amber-200 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+              <div className="flex items-start gap-2 min-w-0">
+                <AlertTriangleIcon className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400 shrink-0 mt-0.5" />
+                <span className="leading-relaxed">
+                  แนะนำให้ล็อกลำดับตัวเลือก: {lockAnalysis.reasons.join(' · ')}
+                </span>
+              </div>
+              <button
+                type="button"
+                onClick={() => setIsRandomized(false)}
+                className="px-2.5 py-1 rounded-lg bg-amber-600 hover:bg-amber-700 text-white text-xs font-semibold transition-colors shrink-0 self-end sm:self-center cursor-pointer"
+              >
+                เปิดล็อกเลย
+              </button>
+            </div>
+          )}
+
+          {lockAnalysis.labelWarning && (
+            <div className="rounded-lg border border-amber-300 dark:border-amber-500/40 bg-amber-50 dark:bg-amber-500/15 px-3 py-2 text-xs text-amber-900 dark:text-amber-200 flex items-start gap-2">
+              <AlertTriangleIcon className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400 shrink-0 mt-0.5" />
+              <span className="leading-relaxed">{lockAnalysis.labelWarning}</span>
+            </div>
+          )}
+        </div>
 
         <label htmlFor="activeStatus" className="flex items-start gap-2.5 cursor-pointer">
           <input
